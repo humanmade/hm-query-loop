@@ -80,6 +80,15 @@ The plugin handles two different query scenarios:
 ### Editor Preview Synchronization
 `withPostTemplateStyles` HOC injects an inline `<style>` tag that hides posts outside each post template's slice in the editor preview using `nth-of-type` selectors. It accounts for both query-level `perPage` (inherited queries) and post-template-level `perPage` (multiple post templates), plus an offset for preceding templates.
 
+### Editor Preview of Each Loop's Posts (`inc/editor-preview.php`, `src/editor-preview.js`)
+Core's Post Template fetches its own posts from the REST API, so on its own a preview can't see what earlier loops showed. Instead:
+- `PreviewSync` (a `registerPlugin` component) serializes the post's top-level Query Loops in document order and, debounced, POSTs them to `hm-query-loop/v1/preview` with the post ID
+- The endpoint renders each loop with `render_block()` for that post, as a logged-out visitor (so private posts stay out, as for visitors), with Post Template inner blocks stripped (the query still runs; no per-post markup). It reads the posts each loop showed from `$query_loop_used_posts` and returns them per loop, in request order
+- `hm_query_loop_before_editor_preview` fires first, so sites can record posts shown outside the content with `add_displayed_post_ids()`
+- `withLoopPreview` (`editor.BlockEdit`, priority 5, so innermost) replaces the Post Template's `query` context with `include` + `orderBy: include` for those posts. Other HOCs still see the loop's real query
+- A loop's result is used only while it and every loop before it are unchanged since the request (`getLoopPosts` compares serialized blocks); otherwise the Post Template falls back to core's preview until the next result arrives
+- Inherited loops and the site editor (string post IDs) keep core's preview
+
 ### Multiple Post Templates
 A non-inherited Query Loop can contain multiple `core/post-template` blocks, each showing a different slice of the results:
 - `withPostTemplateInspectorControls` HOC adds "Posts per template" to each `core/post-template`'s inspector, clamped to remaining available posts.
@@ -127,10 +136,13 @@ The plugin provides a PHP API for registering custom query presets that can be s
 - `hm-query-loop.php` - Main plugin file with all PHP hooks and query modification logic
 - `inc/query-presets.php` - Query presets registration API and hooks
 - `inc/deferred-exclusions.php` - PHP-side post exclusion and post-template windowing
+- `inc/editor-preview.php` - REST endpoint that renders a post's loops and reports the posts each showed
+- `src/editor-preview.js` - Editor store, sync component and Post Template HOC for that preview
 - `docs/query-caching.md` - Why exclusions are applied in PHP, and what is left to do
 - `src/index.js` - Block filters for adding inspector controls and editor preview behavior
 - `tests/php/deferred-exclusions-test.php` - Unit tests for the exclusion planner
 - `tests/php/query-presets-test.php` - Unit tests for the preset callback contract
+- `tests/php/editor-preview-test.php` - Unit tests for the editor preview's block stripping and result reading
 - `tests/e2e/fixtures.js` - Playwright test fixtures for WordPress admin
 - `tests/e2e/posts-per-page.spec.js` - E2E tests for posts per page functionality
 - `tests/e2e/query-presets.spec.js` - E2E tests for query presets

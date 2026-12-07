@@ -1,0 +1,195 @@
+<?php
+/**
+ * Editor preview of the posts each Query Loop shows.
+ *
+ * In the editor, each Post Template fetches its posts from the REST API on its
+ * own, so nothing a loop does to the loops after it — "exclude already
+ * displayed posts" above all — reaches their previews. This endpoint renders a
+ * page's Query Loops in order, the way the front end does, and reports the
+ * posts each one showed. The editor then previews exactly those posts.
+ *
+ * @package HM\QueryLoop
+ */
+
+namespace HM\QueryLoop\EditorPreview;
+
+use WP_Error;
+use WP_Post;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+
+/**
+ * REST namespace.
+ *
+ * @var string
+ */
+const REST_NAMESPACE = 'hm-query-loop/v1';
+
+/**
+ * REST route, relative to the namespace.
+ *
+ * @var string
+ */
+const REST_ROUTE = '/preview';
+
+/**
+ * Initialize the editor preview.
+ */
+function init(): void {
+	add_action( 'rest_api_init', __NAMESPACE__ . '\\register_rest_route' );
+}
+
+/**
+ * Register the preview endpoint.
+ */
+function register_rest_route(): void {
+	\register_rest_route(
+		REST_NAMESPACE,
+		REST_ROUTE,
+		[
+			'methods'             => WP_REST_Server::CREATABLE,
+			'callback'            => __NAMESPACE__ . '\\get_preview',
+			'permission_callback' => __NAMESPACE__ . '\\can_preview',
+			'args'                => [
+				'post_id' => [
+					'description' => __( 'The post whose Query Loops are being previewed.', 'hm-query-loop' ),
+					'type'        => 'integer',
+					'required'    => true,
+				],
+				'blocks'  => [
+					'description' => __( 'The post\'s Query Loop blocks, serialized, in document order.', 'hm-query-loop' ),
+					'type'        => 'array',
+					'items'       => [ 'type' => 'string' ],
+					'required'    => true,
+				],
+			],
+		]
+	);
+}
+
+/**
+ * Check the current user may preview the post's Query Loops.
+ *
+ * Rendering runs the loops' queries as the current user, as the block
+ * renderer endpoint does, so it needs the same permission: editing the post.
+ *
+ * @param WP_REST_Request $request Request.
+ * @return bool Whether the user can edit the post.
+ */
+function can_preview( WP_REST_Request $request ): bool {
+	return current_user_can( 'edit_post', (int) $request->get_param( 'post_id' ) );
+}
+
+/**
+ * Render the Query Loops and report the posts each showed.
+ *
+ * Each entry in `loops` lines up with the block at the same index in the
+ * request: the IDs of the posts that loop showed, in order, or null where the
+ * block is not a Query Loop this preview can render (an inherited query runs
+ * the main query of the request it is rendered in, which here is a REST
+ * request).
+ *
+ * @param WP_REST_Request $request Request.
+ * @return WP_REST_Response|WP_Error Response.
+ */
+function get_preview( WP_REST_Request $request ) {
+	$post = get_post( (int) $request->get_param( 'post_id' ) );
+
+	if ( ! $post instanceof WP_Post ) {
+		return new WP_Error( 'rest_post_invalid_id', __( 'Invalid post ID.', 'hm-query-loop' ), [ 'status' => 404 ] );
+	}
+
+	// Render as a visitor sees the page. Core's Query Loop leaves the post
+	// status to WP_Query, which adds private posts for anyone who can read
+	// them, and the editor's user usually can.
+	$user_id = get_current_user_id();
+	wp_set_current_user( 0 );
+
+	// Render for the post being edited, as the_content() does on the front end:
+	// render_block() takes postId from the global post, and presets read it.
+	$previous_post = $GLOBALS['post'] ?? null;
+	$GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+	setup_postdata( $post );
+
+	/**
+	 * Fires before a post's Query Loops are rendered for the editor preview.
+	 *
+	 * Mirror here anything that runs before the loops on the front end and
+	 * affects which posts they show: for instance, posts a template displays
+	 * outside the post content, recorded with add_displayed_post_ids() so
+	 * loops that exclude displayed posts leave them out.
+	 *
+	 * @param WP_Post $post The post being previewed.
+	 */
+	do_action( 'hm_query_loop_before_editor_preview', $post );
+
+	$loops = array_map( __NAMESPACE__ . '\\preview_loop', (array) $request->get_param( 'blocks' ) );
+
+	wp_reset_postdata();
+	$GLOBALS['post'] = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+	wp_set_current_user( $user_id );
+
+	return rest_ensure_response( [ 'loops' => $loops ] );
+}
+
+/**
+ * Render one serialized Query Loop, and get the posts it showed.
+ *
+ * @param string $serialized Serialized block.
+ * @return int[]|null Post IDs in display order, or null if the block can't be previewed.
+ */
+function preview_loop( string $serialized ): ?array {
+	$block = parse_blocks( $serialized )[0] ?? null;
+
+	if ( 'core/query' !== ( $block['blockName'] ?? null ) || ! empty( $block['attrs']['query']['inherit'] ) ) {
+		return null;
+	}
+
+	global $query_loop_used_posts;
+	$before = (array) $query_loop_used_posts;
+
+	render_block( strip_post_template_content( $block ) );
+
+	return get_posts_used_since( $before, (array) $query_loop_used_posts );
+}
+
+/**
+ * Empty the Post Templates in a parsed block.
+ *
+ * A Post Template still runs its query and loops over the posts without its
+ * inner blocks; only the markup for each post, which the preview doesn't
+ * need, is left out.
+ *
+ * @param array $block Parsed block.
+ * @return array Parsed block.
+ */
+function strip_post_template_content( array $block ): array {
+	if ( 'core/post-template' === $block['blockName'] ) {
+		$block['innerBlocks']  = [];
+		$block['innerContent'] = [];
+		$block['innerHTML']    = '';
+		return $block;
+	}
+
+	$block['innerBlocks'] = array_map( __NAMESPACE__ . '\\strip_post_template_content', $block['innerBlocks'] ?? [] );
+
+	return $block;
+}
+
+/**
+ * Get the posts Query Loops showed between two snapshots of the posts they used.
+ *
+ * @param array $before Used posts by query ID, before rendering.
+ * @param array $after  Used posts by query ID, after rendering.
+ * @return int[] Post IDs, in the order the loops showed them.
+ */
+function get_posts_used_since( array $before, array $after ): array {
+	$post_ids = [];
+
+	foreach ( $after as $query_id => $used ) {
+		$post_ids = array_merge( $post_ids, array_diff( (array) $used, (array) ( $before[ $query_id ] ?? [] ) ) );
+	}
+
+	return array_values( array_unique( array_map( 'intval', $post_ids ) ) );
+}

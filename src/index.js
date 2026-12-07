@@ -15,6 +15,7 @@ import {
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import StickyPostsControl from './sticky-posts-control';
+import './editor-preview';
 import {
 	createContext,
 	useContext,

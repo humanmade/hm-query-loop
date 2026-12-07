@@ -22,6 +22,18 @@ Enable this option to automatically exclude posts that have been displayed by pr
 
 For query loops that do not inherit the main query, the exclusion is applied in PHP rather than through `post__not_in`, so that loops on different URLs can share one cached result set. See [Query caching](docs/query-caching.md).
 
+**Editor Preview**: In the post editor, the page's query loops are rendered on the server in order, as on the front end, and each loop previews exactly the posts it would show. Exclusions, presets and pinned posts all appear in the preview. Inherited loops, and loops in the site editor, keep core's preview.
+
+If a template shows posts outside the post content that the loops should exclude, record them with `add_displayed_post_ids()` on the `hm_query_loop_before_editor_preview` action too, so the preview leaves them out:
+
+```php
+add_action( 'hm_query_loop_before_editor_preview', function ( WP_Post $post ) {
+    if ( (int) get_option( 'page_on_front' ) === $post->ID ) {
+        \HM\QueryLoop\add_displayed_post_ids( get_featured_sidebar_post_ids() );
+    }
+} );
+```
+
 ### 4. Multiple Post Templates
 
 A single Query Loop block (non-inherited) can contain multiple `core/post-template` blocks, each showing a different slice of the query results. Each Post Template block gets a "Posts per template" setting in its inspector controls to control how many posts it shows.
