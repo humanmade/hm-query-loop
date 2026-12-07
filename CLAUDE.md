@@ -150,6 +150,7 @@ The plugin provides a PHP API for registering custom query presets that can be s
 - `tests/e2e/unique-query-id.spec.js` - E2E tests for query ID deduplication
 - `tests/e2e/exclude-with-post-in.spec.js` - E2E tests for exclusion with post__in queries
 - `tests/e2e/viewport-placeholder.spec.js` - E2E tests for lazy viewport placeholder rendering
+- `tests/e2e/editor-preview.spec.js` - E2E tests for the editor preview endpoint and each loop's previewed posts (with `tests/mu-plugins/test-editor-preview.php`)
 
 ## Testing Environment
 
