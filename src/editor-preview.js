@@ -409,49 +409,39 @@ addFilter(
 );
 
 /**
- * Mark a Post Template as busy while its loop's posts are updating.
+ * Mark a Query Loop as busy while its posts are updating.
  *
- * On the block's own wrapper, through `editor.BlockListBlock`, so no element
- * is added around it to upset the loop's layout.
+ * On the loop's own block wrapper, through `editor.BlockListBlock`, so no
+ * element is added around it. The loop, not its Post Templates, because
+ * themes may lay a Post Template and its posts out with `display: contents`,
+ * which leaves no box to dim; the loop's wrapper is the nearest that has one.
  */
 const withUpdatingState = createHigherOrderComponent( ( BlockListBlock ) => {
 	return ( props ) => {
-		if ( props.name !== 'core/post-template' ) {
+		if ( props.name !== 'core/query' ) {
 			return <BlockListBlock { ...props } />;
 		}
 
 		return (
-			<PostTemplateListBlock
-				BlockListBlock={ BlockListBlock }
-				{ ...props }
-			/>
+			<QueryListBlock BlockListBlock={ BlockListBlock } { ...props } />
 		);
 	};
 }, 'withUpdatingState' );
 
 /**
- * Render a Post Template's block wrapper, marked as busy while updating.
+ * Render a Query Loop's block wrapper, marked as busy while updating.
  *
- * Its own component so the hooks run only for Post Templates.
+ * Its own component so the hook runs only for Query Loops.
  *
  * @param {Object}    props                Block list block props.
  * @param {Component} props.BlockListBlock The wrapped block list block.
- * @return {Element} The Post Template's block wrapper.
+ * @return {Element} The Query Loop's block wrapper.
  */
-function PostTemplateListBlock( { BlockListBlock, ...props } ) {
+function QueryListBlock( { BlockListBlock, ...props } ) {
 	const { clientId, className, wrapperProps } = props;
 
 	const isUpdating = useSelect(
-		( select ) => {
-			const parents = select(
-				'core/block-editor'
-			).getBlockParentsByBlockName( clientId, 'core/query' );
-
-			return (
-				parents.length === 1 &&
-				select( store ).isLoopUpdating( parents[ 0 ] )
-			);
-		},
+		( select ) => select( store ).isLoopUpdating( clientId ),
 		[ clientId ]
 	);
 

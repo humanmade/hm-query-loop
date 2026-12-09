@@ -370,14 +370,10 @@ test.describe( 'Editor preview', () => {
 			.poll( () => isExcluded( editor.canvas ), { timeout: 15000 } )
 			.toBe( true );
 
-		const postTemplates = editor.canvas.locator(
-			'.wp-block-post-template'
-		);
-		await expect( postTemplates ).toHaveCount( 3 );
+		const loops = editor.canvas.locator( '.wp-block-query' );
+		await expect( loops ).toHaveCount( 3 );
 		for ( let i = 0; i < 3; i++ ) {
-			await expect( postTemplates.nth( i ) ).not.toHaveAttribute(
-				'aria-busy'
-			);
+			await expect( loops.nth( i ) ).not.toHaveAttribute( 'aria-busy' );
 		}
 
 		// Show one post fewer in the first loop.
@@ -394,28 +390,19 @@ test.describe( 'Editor preview', () => {
 		} );
 
 		// At once, before the debounced request is even sent.
-		await expect( postTemplates.nth( 0 ) ).toHaveAttribute(
-			'aria-busy',
-			'true',
-			{ timeout: 400 }
-		);
-		await expect( postTemplates.nth( 1 ) ).toHaveAttribute(
-			'aria-busy',
-			'true',
-			{ timeout: 400 }
-		);
-		await expect( postTemplates.nth( 2 ) ).not.toHaveAttribute(
-			'aria-busy'
-		);
+		await expect( loops.nth( 0 ) ).toHaveAttribute( 'aria-busy', 'true', {
+			timeout: 400,
+		} );
+		await expect( loops.nth( 1 ) ).toHaveAttribute( 'aria-busy', 'true', {
+			timeout: 400,
+		} );
+		await expect( loops.nth( 2 ) ).not.toHaveAttribute( 'aria-busy' );
 
 		// Cleared when the preview arrives, which the second loop shows.
-		await expect( postTemplates.nth( 0 ) ).not.toHaveAttribute(
-			'aria-busy',
-			{ timeout: 15000 }
-		);
-		await expect( postTemplates.nth( 1 ) ).not.toHaveAttribute(
-			'aria-busy'
-		);
+		await expect( loops.nth( 0 ) ).not.toHaveAttribute( 'aria-busy', {
+			timeout: 15000,
+		} );
+		await expect( loops.nth( 1 ) ).not.toHaveAttribute( 'aria-busy' );
 		await expect
 			.poll(
 				async () => ( await loopTitles( editor.canvas ) )[ 0 ].length
