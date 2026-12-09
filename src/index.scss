@@ -39,9 +39,9 @@
 /**
  * A Query Loop whose posts are updating in the editor preview.
  *
- * The posts already shown stay, dimmed, with a spinner in the corner, as
- * ServerSideRender does. Both come in after a short delay, so a quick update
- * doesn't flash.
+ * The posts already shown stay, dimmed, with a spinner centred over the
+ * loop, as ServerSideRender does. Both come in after a short delay, so a
+ * quick update doesn't flash.
  *
  * The loop's wrapper is dimmed, not its posts: themes may lay posts out with
  * `display: contents`, which opacity has no effect on. The spinner is
@@ -71,16 +71,17 @@
 		animation:
 			hm-query-loop-appear 0.2s 0.3s both,
 			hm-query-loop-spin 0.8s linear infinite;
-		border: 3px solid var(--wp-admin-theme-color, #3858e9);
+		border: 4px solid var(--wp-admin-theme-color, #3858e9);
 		border-radius: 50%;
 		border-right-color: transparent;
 		content: "";
-		height: 24px;
+		height: 32px;
+		inset: 0;
+		// Centred with auto margins: transform is taken by the spin.
+		margin: auto;
 		pointer-events: none;
 		position: absolute;
-		right: 12px;
-		top: 12px;
-		width: 24px;
+		width: 32px;
 		z-index: 1;
 	}
 
