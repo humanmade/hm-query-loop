@@ -9,6 +9,8 @@
  * fetches exactly those posts.
  *
  * Until a loop has a result, its Post Template previews as core would have.
+ * While a change is on its way to the preview, the loops it may affect are
+ * marked as updating.
  */
 
 /**
@@ -21,6 +23,7 @@ import {
 	createReduxStore,
 	register,
 	useDispatch,
+	useRegistry,
 	useSelect,
 } from '@wordpress/data';
 import { useEffect, useMemo } from '@wordpress/element';
@@ -101,22 +104,40 @@ const serializeLoop = ( block ) => {
 	return loopRequests.get( block );
 };
 
+const DEFAULT_STATE = {
+	// Posts per loop client ID, from the last preview.
+	posts: {},
+	// The loops and requests the last preview was for, in order.
+	previewed: { clientIds: [], requests: [] },
+	// Loops whose posts may change once the pending preview arrives.
+	updating: {},
+};
+
 export const store = createReduxStore( 'hm-query-loop/preview', {
-	reducer( state = { posts: {} }, action ) {
-		if ( action.type === 'SET_PREVIEW' ) {
-			return { posts: action.posts };
+	reducer( state = DEFAULT_STATE, action ) {
+		switch ( action.type ) {
+			case 'SET_PREVIEW':
+				return {
+					posts: action.posts,
+					previewed: action.previewed,
+					updating: {},
+				};
+			case 'SET_UPDATING':
+				return { ...state, updating: action.updating };
+			default:
+				return state;
 		}
-		return state;
 	},
 	actions: {
 		/**
 		 * Store the posts each loop showed in a preview.
 		 *
 		 * @param {string[]}             clientIds Query Loops, as sent.
+		 * @param {string[]}             requests  Their requests, as sent.
 		 * @param {Array<number[]|null>} loops     Posts per loop, as returned.
 		 * @return {Object} Action.
 		 */
-		setPreview: ( clientIds, loops ) => ( {
+		setPreview: ( clientIds, requests, loops ) => ( {
 			type: 'SET_PREVIEW',
 			posts: Object.fromEntries(
 				clientIds.map( ( clientId, i ) => [
@@ -124,9 +145,44 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 					loops[ i ] ?? null,
 				] )
 			),
+			previewed: { clientIds, requests },
+		} ),
+
+		/**
+		 * Mark the loops whose posts may change.
+		 *
+		 * @param {string[]} clientIds Query Loops.
+		 * @return {Object} Action.
+		 */
+		setUpdating: ( clientIds ) => ( {
+			type: 'SET_UPDATING',
+			updating: Object.fromEntries(
+				clientIds.map( ( clientId ) => [ clientId, true ] )
+			),
 		} ),
 	},
 	selectors: {
+		/**
+		 * Get the loops and requests the last preview was for.
+		 *
+		 * @param {Object} state Store state.
+		 * @return {{clientIds: string[], requests: string[]}} Loops and requests, in order.
+		 */
+		getPreviewed( state ) {
+			return state.previewed;
+		},
+
+		/**
+		 * Whether a Query Loop's posts may change once a pending preview arrives.
+		 *
+		 * @param {Object} state    Store state.
+		 * @param {string} clientId Query Loop client ID.
+		 * @return {boolean} Whether the loop is updating.
+		 */
+		isLoopUpdating( state, clientId ) {
+			return !! state.updating[ clientId ];
+		},
+
 		/**
 		 * Get the posts a Query Loop showed in the last preview.
 		 *
@@ -189,7 +245,8 @@ const PreviewSync = () => {
 		);
 	}, [] );
 
-	const { setPreview } = useDispatch( store );
+	const registry = useRegistry();
+	const { setPreview, setUpdating } = useDispatch( store );
 
 	const clientIds = useMemo(
 		() => loops.map( ( block ) => block.clientId ),
@@ -202,6 +259,33 @@ const PreviewSync = () => {
 		if ( ! postId || ! requests.length ) {
 			return;
 		}
+
+		// A loop's posts depend on its own request and on the loops before
+		// it, so everything from the first difference from the last preview
+		// on may change: that loop, any later loop that changed too, and any
+		// later loop excluding posts the loops before it showed.
+		const previewed = registry.select( store ).getPreviewed();
+		const isChanged = ( i ) =>
+			previewed.clientIds[ i ] !== clientIds[ i ] ||
+			previewed.requests[ i ] !== requests[ i ];
+		const firstChanged = requests.findIndex( ( request, i ) =>
+			isChanged( i )
+		);
+
+		// Back to what was last previewed, as after an undo: nothing to fetch.
+		if ( firstChanged === -1 ) {
+			setUpdating( [] );
+			return;
+		}
+
+		setUpdating(
+			clientIds.filter(
+				( clientId, i ) =>
+					i >= firstChanged &&
+					( isChanged( i ) ||
+						loops[ i ].attributes.hmQueryLoop?.excludeDisplayed )
+			)
+		);
 
 		// Stops the browser waiting on a request a newer one replaces. The
 		// server may still finish rendering it.
@@ -216,11 +300,19 @@ const PreviewSync = () => {
 			} )
 				.then( ( response ) => {
 					if ( ! controller.signal.aborted ) {
-						setPreview( clientIds, response?.loops ?? [] );
+						setPreview(
+							clientIds,
+							requests,
+							response?.loops ?? []
+						);
 					}
 				} )
 				.catch( () => {
-					// Aborted, or failed: keep the last preview.
+					// Keep the last preview. A request is only aborted for a
+					// newer one, which marks the loops it may change itself.
+					if ( ! controller.signal.aborted ) {
+						setUpdating( [] );
+					}
 				} );
 		}, DEBOUNCE_MS );
 
@@ -314,4 +406,72 @@ addFilter(
 	'hm-query-loop/with-loop-preview',
 	withLoopPreview,
 	5
+);
+
+/**
+ * Mark a Post Template as busy while its loop's posts are updating.
+ *
+ * On the block's own wrapper, through `editor.BlockListBlock`, so no element
+ * is added around it to upset the loop's layout.
+ */
+const withUpdatingState = createHigherOrderComponent( ( BlockListBlock ) => {
+	return ( props ) => {
+		if ( props.name !== 'core/post-template' ) {
+			return <BlockListBlock { ...props } />;
+		}
+
+		return (
+			<PostTemplateListBlock
+				BlockListBlock={ BlockListBlock }
+				{ ...props }
+			/>
+		);
+	};
+}, 'withUpdatingState' );
+
+/**
+ * Render a Post Template's block wrapper, marked as busy while updating.
+ *
+ * Its own component so the hooks run only for Post Templates.
+ *
+ * @param {Object}    props                Block list block props.
+ * @param {Component} props.BlockListBlock The wrapped block list block.
+ * @return {Element} The Post Template's block wrapper.
+ */
+function PostTemplateListBlock( { BlockListBlock, ...props } ) {
+	const { clientId, className, wrapperProps } = props;
+
+	const isUpdating = useSelect(
+		( select ) => {
+			const parents = select(
+				'core/block-editor'
+			).getBlockParentsByBlockName( clientId, 'core/query' );
+
+			return (
+				parents.length === 1 &&
+				select( store ).isLoopUpdating( parents[ 0 ] )
+			);
+		},
+		[ clientId ]
+	);
+
+	if ( ! isUpdating ) {
+		return <BlockListBlock { ...props } />;
+	}
+
+	return (
+		<BlockListBlock
+			{ ...props }
+			className={ [ className, 'is-hm-query-loop-updating' ]
+				.filter( Boolean )
+				.join( ' ' ) }
+			wrapperProps={ { ...wrapperProps, 'aria-busy': true } }
+		/>
+	);
+}
+
+addFilter(
+	'editor.BlockListBlock',
+	'hm-query-loop/with-updating-state',
+	withUpdatingState
 );
