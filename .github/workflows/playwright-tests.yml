@@ -98,7 +98,9 @@ jobs:
         name: WP ${{ matrix.label }}
         needs: lanes
         timeout-minutes: 60
-        runs-on: ubuntu-latest
+        # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.58 cannot
+        # install browsers on. Move up with the Playwright version.
+        runs-on: ubuntu-24.04
         permissions:
             contents: read
             pull-requests: write
@@ -133,7 +135,9 @@ jobs:
         needs: lanes
         if: needs.lanes.outputs.experimental != '[]'
         timeout-minutes: 60
-        runs-on: ubuntu-latest
+        # Pinned: ubuntu-latest moved to 26.04, which Playwright 1.58 cannot
+        # install browsers on. Move up with the Playwright version.
+        runs-on: ubuntu-24.04
         continue-on-error: true
         permissions:
             contents: read
