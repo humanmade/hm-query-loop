@@ -33,6 +33,9 @@ require_once HM_QUERY_LOOP_PATH . 'inc/sticky-posts.php';
 // Load PHP-side post exclusions.
 require_once HM_QUERY_LOOP_PATH . 'inc/deferred-exclusions.php';
 
+// Load the editor preview of each loop's posts.
+require_once HM_QUERY_LOOP_PATH . 'inc/editor-preview.php';
+
 /**
  * Initialize the plugin.
  */
@@ -64,6 +67,9 @@ function init() {
 
 	// Initialize PHP-side post exclusions.
 	DeferredExclusions\init();
+
+	// Initialize the editor preview of each loop's posts.
+	EditorPreview\init();
 }
 
 add_action( 'init', __NAMESPACE__ . '\\init', 9 );

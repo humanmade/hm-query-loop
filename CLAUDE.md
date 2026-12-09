@@ -80,6 +80,16 @@ The plugin handles two different query scenarios:
 ### Editor Preview Synchronization
 `withPostTemplateStyles` HOC injects an inline `<style>` tag that hides posts outside each post template's slice in the editor preview using `nth-of-type` selectors. It accounts for both query-level `perPage` (inherited queries) and post-template-level `perPage` (multiple post templates), plus an offset for preceding templates.
 
+### Editor Preview of Each Loop's Posts (`inc/editor-preview.php`, `src/editor-preview.js`)
+Core's Post Template fetches its own posts from the REST API, so on its own a preview can't see what earlier loops showed. Instead:
+- `PreviewSync` (a `registerPlugin` component) serializes the post's top-level Query Loops in document order and, debounced, POSTs them to `hm-query-loop/v1/preview` with the post ID. Each loop is reduced first to what picks its posts: `query`, `queryId`, `namespace` (Advanced Query Loop applies its settings by it) and `hmQueryLoop`, plus each Post Template's `hmQueryLoop`. Edits to anything else, such as how posts are displayed, send no request. Superseded requests are aborted
+- With "Show template" on (a `core/post-content` block is in the editor), only loops inside the post content are sent; template loops keep core's preview, so the result doesn't depend on the toggle and doesn't overlap with `hm_query_loop_before_editor_preview`
+- The endpoint renders each loop with `render_block()` for that post, as a logged-out visitor (so private posts stay out, as for visitors), with Post Template inner blocks stripped (the query still runs; no per-post markup). It reads the posts each loop showed from `$query_loop_used_posts` and returns them per loop, in request order. The user and global post are restored in a `finally`, and `blocks` is capped at `MAX_LOOPS` (50)
+- `hm_query_loop_before_editor_preview` fires first, so sites can record posts shown outside the content with `add_displayed_post_ids()`
+- `withLoopPreview` (`editor.BlockEdit`, priority 5, so innermost) replaces the Post Template's `query` context with `include` + `orderBy: include` for those posts (at most 100, the REST API's limit). Other HOCs still see the loop's real query
+- Results are stored by loop client ID. A loop keeps its last result while a newer request is pending, so loops don't drop back to core's preview (and flicker) between results; a loop with no result yet uses core's preview
+- Inherited loops and the site editor (string post IDs) keep core's preview
+
 ### Multiple Post Templates
 A non-inherited Query Loop can contain multiple `core/post-template` blocks, each showing a different slice of the results:
 - `withPostTemplateInspectorControls` HOC adds "Posts per template" to each `core/post-template`'s inspector, clamped to remaining available posts.
@@ -127,10 +137,13 @@ The plugin provides a PHP API for registering custom query presets that can be s
 - `hm-query-loop.php` - Main plugin file with all PHP hooks and query modification logic
 - `inc/query-presets.php` - Query presets registration API and hooks
 - `inc/deferred-exclusions.php` - PHP-side post exclusion and post-template windowing
+- `inc/editor-preview.php` - REST endpoint that renders a post's loops and reports the posts each showed
+- `src/editor-preview.js` - Editor store, sync component and Post Template HOC for that preview
 - `docs/query-caching.md` - Why exclusions are applied in PHP, and what is left to do
 - `src/index.js` - Block filters for adding inspector controls and editor preview behavior
 - `tests/php/deferred-exclusions-test.php` - Unit tests for the exclusion planner
 - `tests/php/query-presets-test.php` - Unit tests for the preset callback contract
+- `tests/php/editor-preview-test.php` - Unit tests for the editor preview's block stripping and result reading
 - `tests/e2e/fixtures.js` - Playwright test fixtures for WordPress admin
 - `tests/e2e/posts-per-page.spec.js` - E2E tests for posts per page functionality
 - `tests/e2e/query-presets.spec.js` - E2E tests for query presets
@@ -138,6 +151,7 @@ The plugin provides a PHP API for registering custom query presets that can be s
 - `tests/e2e/unique-query-id.spec.js` - E2E tests for query ID deduplication
 - `tests/e2e/exclude-with-post-in.spec.js` - E2E tests for exclusion with post__in queries
 - `tests/e2e/viewport-placeholder.spec.js` - E2E tests for lazy viewport placeholder rendering
+- `tests/e2e/editor-preview.spec.js` - E2E tests for the editor preview endpoint and each loop's previewed posts (with `tests/mu-plugins/test-editor-preview.php`)
 
 ## Testing Environment
 
