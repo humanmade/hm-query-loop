@@ -8,15 +8,14 @@
  * end does and returns the posts each one showed. Each Post Template then
  * fetches exactly those posts.
  *
- * Until a loop's result arrives, or while it is out of date, its Post
- * Template previews as core would have.
+ * Until a loop has a result, its Post Template previews as core would have.
  */
 
 /**
  * WordPress dependencies
  */
 import apiFetch from '@wordpress/api-fetch';
-import { serialize } from '@wordpress/blocks';
+import { createBlock, serialize } from '@wordpress/blocks';
 import { createHigherOrderComponent } from '@wordpress/compose';
 import {
 	createReduxStore,
@@ -36,93 +35,110 @@ import { registerPlugin } from '@wordpress/plugins';
 const DEBOUNCE_MS = 500;
 
 /**
- * Serialized blocks, cached by block object.
+ * The most posts the REST API returns in one request.
+ *
+ * @type {number}
+ */
+const MAX_PER_PAGE = 100;
+
+/**
+ * Loop requests, cached by block object.
  *
  * Block objects are replaced, never changed, when a block is edited, so a
- * block that hasn't changed isn't serialized again.
+ * loop that hasn't changed isn't serialized again.
  *
  * @type {WeakMap<Object, string>}
  */
-const serializedBlocks = new WeakMap();
+const loopRequests = new WeakMap();
 
 /**
- * Serialize a block, using the cached result if there is one.
+ * Find the Post Templates in a block's inner blocks, at any depth.
  *
- * @param {Object} block Block.
+ * @param {Object[]} blocks Blocks.
+ * @return {Object[]} Post Template blocks, in order.
+ */
+const findPostTemplates = ( blocks ) =>
+	blocks.flatMap( ( block ) =>
+		block.name === 'core/post-template'
+			? [ block ]
+			: findPostTemplates( block.innerBlocks )
+	);
+
+/**
+ * Serialize the parts of a Query Loop that decide which posts it shows.
+ *
+ * That is its query, its queryId (which keys exclusions and post template
+ * windows), its namespace (block variations such as Advanced Query Loop
+ * apply their query settings by it), the plugin's settings, and each Post
+ * Template's per-template count. Anything else, such as how each post is displayed, doesn't change
+ * the result, so editing it neither sends a request nor makes the loop's
+ * preview out of date.
+ *
+ * @param {Object} block Query Loop block.
  * @return {string} Serialized block.
  */
-const serializeBlock = ( block ) => {
-	if ( ! serializedBlocks.has( block ) ) {
-		serializedBlocks.set( block, serialize( block ) );
-	}
-	return serializedBlocks.get( block );
-};
+const serializeLoop = ( block ) => {
+	if ( ! loopRequests.has( block ) ) {
+		const { query, queryId, namespace, hmQueryLoop } = block.attributes;
+		const postTemplates = findPostTemplates( block.innerBlocks ).map(
+			( postTemplate ) =>
+				createBlock( 'core/post-template', {
+					hmQueryLoop: postTemplate.attributes.hmQueryLoop,
+				} )
+		);
 
-const DEFAULT_STATE = {
-	// Top-level Query Loops in document order, and their serialized blocks.
-	clientIds: [],
-	current: [],
-	// The serialized blocks of the last preview, and the posts each loop showed.
-	previewed: [],
-	posts: [],
+		loopRequests.set(
+			block,
+			serialize(
+				createBlock(
+					'core/query',
+					{ query, queryId, namespace, hmQueryLoop },
+					postTemplates
+				)
+			)
+		);
+	}
+	return loopRequests.get( block );
 };
 
 export const store = createReduxStore( 'hm-query-loop/preview', {
-	reducer( state = DEFAULT_STATE, action ) {
-		switch ( action.type ) {
-			case 'SET_LOOPS':
-				return {
-					...state,
-					clientIds: action.clientIds,
-					current: action.current,
-				};
-			case 'SET_PREVIEW':
-				return {
-					...state,
-					previewed: action.previewed,
-					posts: action.posts,
-				};
-			default:
-				return state;
+	reducer( state = { posts: {} }, action ) {
+		if ( action.type === 'SET_PREVIEW' ) {
+			return { posts: action.posts };
 		}
+		return state;
 	},
 	actions: {
-		setLoops: ( clientIds, current ) => ( {
-			type: 'SET_LOOPS',
-			clientIds,
-			current,
-		} ),
-		setPreview: ( previewed, posts ) => ( {
+		/**
+		 * Store the posts each loop showed in a preview.
+		 *
+		 * @param {string[]}             clientIds Query Loops, as sent.
+		 * @param {Array<number[]|null>} loops     Posts per loop, as returned.
+		 * @return {Object} Action.
+		 */
+		setPreview: ( clientIds, loops ) => ( {
 			type: 'SET_PREVIEW',
-			previewed,
-			posts,
+			posts: Object.fromEntries(
+				clientIds.map( ( clientId, i ) => [
+					clientId,
+					loops[ i ] ?? null,
+				] )
+			),
 		} ),
 	},
 	selectors: {
 		/**
 		 * Get the posts a Query Loop showed in the last preview.
 		 *
-		 * A loop's posts depend on its own settings and on the loops before
-		 * it, so they are only returned while neither has changed since.
+		 * While a newer preview is on its way, this is the last one's result,
+		 * so the editor doesn't fall back to core's preview in between.
 		 *
 		 * @param {Object} state    Store state.
 		 * @param {string} clientId Query Loop client ID.
-		 * @return {number[]|null} Post IDs, or null if there is no current preview.
+		 * @return {number[]|null} Post IDs, or null if the loop has no preview.
 		 */
 		getLoopPosts( state, clientId ) {
-			const index = state.clientIds.indexOf( clientId );
-
-			if ( index === -1 || ! Array.isArray( state.posts[ index ] ) ) {
-				return null;
-			}
-
-			for ( let i = 0; i <= index; i++ ) {
-				if ( state.previewed[ i ] !== state.current[ i ] ) {
-					return null;
-				}
-			}
-
-			return state.posts[ index ];
+			return state.posts[ clientId ] ?? null;
 		},
 	},
 } );
@@ -135,67 +151,82 @@ register( store );
  * @return {null} Renders nothing.
  */
 const PreviewSync = () => {
-	const { postId, loops } = useSelect( ( select ) => {
+	// Two selectors, each returning a value that stays equal while nothing
+	// it depends on changes, so typing elsewhere doesn't re-render this.
+	const postId = useSelect( ( select ) => {
 		const id = select( 'core/editor' )?.getCurrentPostId();
+
+		// Templates in the site editor have string IDs; their loops render
+		// for whatever is being viewed, so they aren't previewed.
+		return Number.isInteger( id ) ? id : null;
+	}, [] );
+
+	const loops = useSelect( ( select ) => {
 		const { getBlock, getBlocksByName, getBlockParentsByBlockName } =
 			select( 'core/block-editor' );
 
-		return {
-			// Templates in the site editor have string IDs; their loops
-			// render for whatever is being viewed, so they aren't previewed.
-			postId: Number.isInteger( id ) ? id : null,
-			// Loops nested in another loop render as part of it.
-			loops: getBlocksByName( 'core/query' )
+		// With "Show template" on, the template's blocks are in the editor
+		// too. Only the post's own loops are previewed, so the preview is the
+		// same either way; sites record what a template shows with the
+		// hm_query_loop_before_editor_preview action.
+		const showsTemplate = getBlocksByName( 'core/post-content' ).length > 0;
+
+		return (
+			getBlocksByName( 'core/query' )
+				// Loops nested in another loop render as part of it.
 				.filter(
 					( clientId ) =>
 						getBlockParentsByBlockName( clientId, 'core/query' )
-							.length === 0
+							.length === 0 &&
+						( ! showsTemplate ||
+							getBlockParentsByBlockName(
+								clientId,
+								'core/post-content'
+							).length > 0 )
 				)
 				.map( getBlock )
-				.filter( Boolean ),
-		};
+				.filter( Boolean )
+		);
 	}, [] );
 
-	const { setLoops, setPreview } = useDispatch( store );
+	const { setPreview } = useDispatch( store );
 
 	const clientIds = useMemo(
 		() => loops.map( ( block ) => block.clientId ),
 		[ loops ]
 	);
-	const current = useMemo( () => loops.map( serializeBlock ), [ loops ] );
-	const key = JSON.stringify( [ postId, current ] );
+	const requests = useMemo( () => loops.map( serializeLoop ), [ loops ] );
+	const key = JSON.stringify( [ postId, clientIds, requests ] );
 
 	useEffect( () => {
-		setLoops( clientIds, current );
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ key ] );
-
-	useEffect( () => {
-		if ( ! postId || ! current.length ) {
+		if ( ! postId || ! requests.length ) {
 			return;
 		}
 
-		let cancelled = false;
+		// Stops the browser waiting on a request a newer one replaces. The
+		// server may still finish rendering it.
+		const controller = new AbortController();
 
 		const timer = setTimeout( () => {
 			apiFetch( {
 				path: '/hm-query-loop/v1/preview',
 				method: 'POST',
-				data: { post_id: postId, blocks: current },
+				data: { post_id: postId, blocks: requests },
+				signal: controller.signal,
 			} )
 				.then( ( response ) => {
-					if ( ! cancelled ) {
-						setPreview( current, response?.loops ?? [] );
+					if ( ! controller.signal.aborted ) {
+						setPreview( clientIds, response?.loops ?? [] );
 					}
 				} )
 				.catch( () => {
-					// Leave the loops on core's own preview.
+					// Aborted, or failed: keep the last preview.
 				} );
 		}, DEBOUNCE_MS );
 
 		return () => {
-			cancelled = true;
 			clearTimeout( timer );
+			controller.abort();
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ key ] );
@@ -254,18 +285,21 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 			return context;
 		}
 
+		// The REST API returns at most 100 posts at once.
+		const include = posts.slice( 0, MAX_PER_PAGE );
+
 		// Ask for exactly these posts, in this order. Everything else in the
 		// loop's query has already been applied to choose them.
 		return {
 			...context,
 			query: {
 				postType: context.query?.postType,
-				perPage: Math.max( posts.length, 1 ),
+				perPage: Math.max( include.length, 1 ),
 				offset: 0,
 				order: 'asc',
 				orderBy: 'include',
 				// An empty include would fetch every post.
-				include: posts.length ? posts : [ 0 ],
+				include: include.length ? include : [ 0 ],
 			},
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps

@@ -82,11 +82,12 @@ The plugin handles two different query scenarios:
 
 ### Editor Preview of Each Loop's Posts (`inc/editor-preview.php`, `src/editor-preview.js`)
 Core's Post Template fetches its own posts from the REST API, so on its own a preview can't see what earlier loops showed. Instead:
-- `PreviewSync` (a `registerPlugin` component) serializes the post's top-level Query Loops in document order and, debounced, POSTs them to `hm-query-loop/v1/preview` with the post ID
-- The endpoint renders each loop with `render_block()` for that post, as a logged-out visitor (so private posts stay out, as for visitors), with Post Template inner blocks stripped (the query still runs; no per-post markup). It reads the posts each loop showed from `$query_loop_used_posts` and returns them per loop, in request order
+- `PreviewSync` (a `registerPlugin` component) serializes the post's top-level Query Loops in document order and, debounced, POSTs them to `hm-query-loop/v1/preview` with the post ID. Each loop is reduced first to what picks its posts: `query`, `queryId`, `namespace` (Advanced Query Loop applies its settings by it) and `hmQueryLoop`, plus each Post Template's `hmQueryLoop`. Edits to anything else, such as how posts are displayed, send no request. Superseded requests are aborted
+- With "Show template" on (a `core/post-content` block is in the editor), only loops inside the post content are sent; template loops keep core's preview, so the result doesn't depend on the toggle and doesn't overlap with `hm_query_loop_before_editor_preview`
+- The endpoint renders each loop with `render_block()` for that post, as a logged-out visitor (so private posts stay out, as for visitors), with Post Template inner blocks stripped (the query still runs; no per-post markup). It reads the posts each loop showed from `$query_loop_used_posts` and returns them per loop, in request order. The user and global post are restored in a `finally`, and `blocks` is capped at `MAX_LOOPS` (50)
 - `hm_query_loop_before_editor_preview` fires first, so sites can record posts shown outside the content with `add_displayed_post_ids()`
-- `withLoopPreview` (`editor.BlockEdit`, priority 5, so innermost) replaces the Post Template's `query` context with `include` + `orderBy: include` for those posts. Other HOCs still see the loop's real query
-- A loop's result is used only while it and every loop before it are unchanged since the request (`getLoopPosts` compares serialized blocks); otherwise the Post Template falls back to core's preview until the next result arrives
+- `withLoopPreview` (`editor.BlockEdit`, priority 5, so innermost) replaces the Post Template's `query` context with `include` + `orderBy: include` for those posts (at most 100, the REST API's limit). Other HOCs still see the loop's real query
+- Results are stored by loop client ID. A loop keeps its last result while a newer request is pending, so loops don't drop back to core's preview (and flicker) between results; a loop with no result yet uses core's preview
 - Inherited loops and the site editor (string post IDs) keep core's preview
 
 ### Multiple Post Templates

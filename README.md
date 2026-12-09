@@ -24,6 +24,8 @@ For query loops that do not inherit the main query, the exclusion is applied in 
 
 **Editor Preview**: In the post editor, the page's query loops are rendered on the server in order, as on the front end, and each loop previews exactly the posts it would show. Exclusions, presets and pinned posts all appear in the preview. Inherited loops, and loops in the site editor, keep core's preview.
 
+Only the post's own loops are previewed this way. With "Show template" on, loops in the template keep core's preview, and the post's loops preview the same posts whether the template is shown or not.
+
 If a template shows posts outside the post content that the loops should exclude, record them with `add_displayed_post_ids()` on the `hm_query_loop_before_editor_preview` action too, so the preview leaves them out:
 
 ```php

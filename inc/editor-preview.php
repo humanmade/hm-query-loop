@@ -34,6 +34,15 @@ const REST_NAMESPACE = 'hm-query-loop/v1';
 const REST_ROUTE = '/preview';
 
 /**
+ * The most Query Loops one request may preview.
+ *
+ * Far more than a page needs; it only bounds how much one request can render.
+ *
+ * @var int
+ */
+const MAX_LOOPS = 50;
+
+/**
  * Initialize the editor preview.
  */
 function init(): void {
@@ -61,6 +70,7 @@ function register_rest_route(): void {
 					'description' => __( 'The post\'s Query Loop blocks, serialized, in document order.', 'hm-query-loop' ),
 					'type'        => 'array',
 					'items'       => [ 'type' => 'string' ],
+					'maxItems'    => MAX_LOOPS,
 					'required'    => true,
 				],
 			],
@@ -104,31 +114,37 @@ function get_preview( WP_REST_Request $request ) {
 	// status to WP_Query, which adds private posts for anyone who can read
 	// them, and the editor's user usually can.
 	$user_id = get_current_user_id();
+	$previous_post = $GLOBALS['post'] ?? null;
 	wp_set_current_user( 0 );
 
-	// Render for the post being edited, as the_content() does on the front end:
-	// render_block() takes postId from the global post, and presets read it.
-	$previous_post = $GLOBALS['post'] ?? null;
-	$GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-	setup_postdata( $post );
+	// Put the user and post back even if a block or a hook callback throws,
+	// or the rest of the request would run as a visitor, on the wrong post.
+	try {
+		// Render for the post being edited, as the_content() does on the front
+		// end: render_block() takes postId from the global post, and presets
+		// read it.
+		$GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		setup_postdata( $post );
 
-	/**
-	 * Fires before a post's Query Loops are rendered for the editor preview.
-	 *
-	 * Mirror here anything that runs before the loops on the front end and
-	 * affects which posts they show: for instance, posts a template displays
-	 * outside the post content, recorded with add_displayed_post_ids() so
-	 * loops that exclude displayed posts leave them out.
-	 *
-	 * @param WP_Post $post The post being previewed.
-	 */
-	do_action( 'hm_query_loop_before_editor_preview', $post );
+		/**
+		 * Fires before a post's Query Loops are rendered for the editor preview.
+		 *
+		 * Mirror here anything that runs before the loops on the front end and
+		 * affects which posts they show: for instance, posts a template
+		 * displays outside the post content, recorded with
+		 * add_displayed_post_ids() so loops that exclude displayed posts leave
+		 * them out.
+		 *
+		 * @param WP_Post $post The post being previewed.
+		 */
+		do_action( 'hm_query_loop_before_editor_preview', $post );
 
-	$loops = array_map( __NAMESPACE__ . '\\preview_loop', (array) $request->get_param( 'blocks' ) );
-
-	wp_reset_postdata();
-	$GLOBALS['post'] = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-	wp_set_current_user( $user_id );
+		$loops = array_map( __NAMESPACE__ . '\\preview_loop', (array) $request->get_param( 'blocks' ) );
+	} finally {
+		wp_reset_postdata();
+		$GLOBALS['post'] = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		wp_set_current_user( $user_id );
+	}
 
 	return rest_ensure_response( [ 'loops' => $loops ] );
 }

@@ -252,6 +252,39 @@ test.describe( 'Editor preview', () => {
 			)
 		);
 
+	/**
+	 * Whether the first two loops show three posts each, none shared.
+	 *
+	 * @param {import('@playwright/test').Locator} root Document root.
+	 * @return {Promise<boolean>} Whether the second loop excludes the first's.
+	 */
+	const isExcluded = async ( root ) => {
+		const [ first = [], second = [] ] = await loopTitles( root );
+		return (
+			first.length === 3 &&
+			second.length === 3 &&
+			second.every( ( title ) => ! first.includes( title ) )
+		);
+	};
+
+	/**
+	 * Count the preview requests a page sends.
+	 *
+	 * @param {import('@playwright/test').Page} page Page.
+	 * @return {Object[]} Request bodies, filled in as requests are sent.
+	 */
+	const recordPreviewRequests = ( page ) => {
+		const bodies = [];
+		page.on( 'request', ( request ) => {
+			if (
+				decodeURIComponent( request.url() ).includes( PREVIEW_PATH )
+			) {
+				bodies.push( request.postDataJSON() );
+			}
+		} );
+		return bodies;
+	};
+
 	test( 'shows each loop the posts the front end shows', async ( {
 		admin,
 		editor,
@@ -267,21 +300,10 @@ test.describe( 'Editor preview', () => {
 
 		// The second loop leaves out the first loop's posts once the
 		// preview arrives.
-		let editorTitles;
 		await expect
-			.poll(
-				async () => {
-					editorTitles = await loopTitles( editor.canvas );
-					const [ first = [], second = [] ] = editorTitles;
-					return (
-						first.length === 3 &&
-						second.length === 3 &&
-						second.every( ( title ) => ! first.includes( title ) )
-					);
-				},
-				{ timeout: 15000 }
-			)
+			.poll( () => isExcluded( editor.canvas ), { timeout: 15000 } )
 			.toBe( true );
+		const editorTitles = await loopTitles( editor.canvas );
 
 		await blockEditor.publishAndVisit();
 
@@ -304,19 +326,7 @@ test.describe( 'Editor preview', () => {
 		await editor.insertBlock( queryLoopBlock( true ) );
 
 		await expect
-			.poll(
-				async () => {
-					const [ first = [], second = [] ] = await loopTitles(
-						editor.canvas
-					);
-					return (
-						first.length === 3 &&
-						second.length === 3 &&
-						second.every( ( title ) => ! first.includes( title ) )
-					);
-				},
-				{ timeout: 15000 }
-			)
+			.poll( () => isExcluded( editor.canvas ), { timeout: 15000 } )
 			.toBe( true );
 
 		// Turn the exclusion off: the second loop shows what the first does.
@@ -340,5 +350,140 @@ test.describe( 'Editor preview', () => {
 				{ timeout: 15000 }
 			)
 			.toBe( true );
+	} );
+
+	test( 'keeps the preview, without a new request, for display-only edits', async ( {
+		admin,
+		editor,
+		page,
+	} ) => {
+		await admin.createNewPost( {
+			postType: 'page',
+			title: 'Editor preview display edit test',
+		} );
+		await editor.insertBlock( queryLoopBlock() );
+		await editor.insertBlock( queryLoopBlock( true ) );
+
+		await expect
+			.poll( () => isExcluded( editor.canvas ), { timeout: 15000 } )
+			.toBe( true );
+
+		const requests = recordPreviewRequests( page );
+
+		// Change how the first loop shows its posts, not which it shows.
+		await page.evaluate( () => {
+			const { select, dispatch } = window.wp.data;
+			const [ title ] =
+				select( 'core/block-editor' ).getBlocksByName(
+					'core/post-title'
+				);
+			dispatch( 'core/block-editor' ).updateBlockAttributes( title, {
+				level: 3,
+			} );
+		} );
+
+		// Past the debounce, the loops have kept their posts throughout.
+		for ( let i = 0; i < 8; i++ ) {
+			expect( await isExcluded( editor.canvas ) ).toBe( true );
+			await page.waitForTimeout( 250 );
+		}
+		expect( requests ).toHaveLength( 0 );
+	} );
+
+	test( 'previews only the post’s own loops when the template is shown', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		// Pages can only use templates the theme registers, so this uses
+		// Twenty Twenty-Five's "Page No Title", which no other test uses. The
+		// page is assigned it first: once customized, the template is no
+		// longer listed as one for pages.
+		const testPage = await requestUtils.createPage( {
+			title: 'Editor preview template test',
+			status: 'draft',
+			template: 'page-no-title',
+			content: queryLoop( { excludeDisplayed: true } ),
+		} );
+
+		// Give it a loop of its own above the post content. Deleting the
+		// customization restores the theme's template.
+		const template = await requestUtils.createTemplate( 'wp_template', {
+			slug: 'page-no-title',
+			title: 'Page No Title',
+			content:
+				queryLoop() +
+				'<!-- wp:post-content {"layout":{"type":"constrained"}} /-->',
+		} );
+
+		try {
+			await admin.editPost( testPage.id );
+			await page.evaluate( () =>
+				window.wp.data
+					.dispatch( 'core/editor' )
+					.setRenderingMode( 'template-locked' )
+			);
+
+			const loops = editor.canvas.locator( '.wp-block-query' );
+			await expect( loops ).toHaveCount( 2, { timeout: 15000 } );
+
+			// Change the post's loop, so a preview is sent with the
+			// template shown.
+			const requests = recordPreviewRequests( page );
+			await page.evaluate( () => {
+				const { select, dispatch } = window.wp.data;
+				const editorStore = select( 'core/block-editor' );
+				const [ own ] = editorStore
+					.getBlocksByName( 'core/query' )
+					.filter(
+						( clientId ) =>
+							editorStore.getBlockParentsByBlockName(
+								clientId,
+								'core/post-content'
+							).length > 0
+					);
+				dispatch( 'core/block-editor' ).updateBlockAttributes( own, {
+					query: {
+						...editorStore.getBlockAttributes( own ).query,
+						perPage: 2,
+					},
+				} );
+			} );
+
+			await expect
+				.poll( () => requests.length, { timeout: 15000 } )
+				.toBeGreaterThan( 0 );
+			for ( const body of requests ) {
+				expect( body.blocks ).toHaveLength( 1 );
+			}
+
+			// So the template loop's posts weren't claimed: the post's loop
+			// starts with the same posts.
+			await expect
+				.poll(
+					async () => {
+						const [ templateLoop = [], ownLoop = [] ] =
+							await loopTitles( editor.canvas );
+						return (
+							ownLoop.length === 2 &&
+							ownLoop.join() === templateLoop.slice( 0, 2 ).join()
+						);
+					},
+					{ timeout: 15000 }
+				)
+				.toBe( true );
+		} finally {
+			await requestUtils.rest( {
+				path: `/wp/v2/pages/${ testPage.id }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+			await requestUtils.rest( {
+				path: `/wp/v2/templates/${ template.id }`,
+				method: 'DELETE',
+				params: { force: true },
+			} );
+		}
 	} );
 } );
