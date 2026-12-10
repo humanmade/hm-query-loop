@@ -281,6 +281,8 @@ const PreviewSync = () => {
 		setUpdating(
 			clientIds.filter(
 				( clientId, i ) =>
+					// Inherited loops keep core's preview, so never change here.
+					! loops[ i ].attributes.query?.inherit &&
 					i >= firstChanged &&
 					( isChanged( i ) ||
 						loops[ i ].attributes.hmQueryLoop?.excludeDisplayed )
@@ -373,7 +375,9 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 	const postsKey = posts?.join( ',' );
 
 	const previewContext = useMemo( () => {
-		if ( ! posts ) {
+		// An inherited loop has no preview; its last result, from before it
+		// was switched to inherit, would be out of date.
+		if ( ! posts || context.query?.inherit ) {
 			return context;
 		}
 

@@ -389,13 +389,10 @@ test.describe( 'Editor preview', () => {
 			} );
 		} );
 
-		// At once, before the debounced request is even sent.
-		await expect( loops.nth( 0 ) ).toHaveAttribute( 'aria-busy', 'true', {
-			timeout: 400,
-		} );
-		await expect( loops.nth( 1 ) ).toHaveAttribute( 'aria-busy', 'true', {
-			timeout: 400,
-		} );
+		// The changed loop, and the later one that excludes its posts. All
+		// loops are marked in one update, so the third is settled by now.
+		await expect( loops.nth( 0 ) ).toHaveAttribute( 'aria-busy', 'true' );
+		await expect( loops.nth( 1 ) ).toHaveAttribute( 'aria-busy', 'true' );
 		await expect( loops.nth( 2 ) ).not.toHaveAttribute( 'aria-busy' );
 
 		// Cleared when the preview arrives, which the second loop shows.

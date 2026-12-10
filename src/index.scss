@@ -62,7 +62,8 @@
 	}
 }
 
-.wp-block-query.is-hm-query-loop-updating {
+// Not a placeholder for an off-screen loop: it has its own spinner.
+.wp-block-query.is-hm-query-loop-updating:not(.hm-query-loop-viewport-placeholder) {
 	opacity: 0.5;
 	position: relative;
 	transition: opacity 0.2s 0.3s;
