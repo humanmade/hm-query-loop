@@ -352,6 +352,61 @@ test.describe( 'Editor preview', () => {
 			.toBe( true );
 	} );
 
+	test( 'marks the loops a change may affect as updating until the preview arrives', async ( {
+		admin,
+		editor,
+		page,
+	} ) => {
+		await admin.createNewPost( {
+			postType: 'page',
+			title: 'Editor preview updating test',
+		} );
+		await editor.insertBlock( queryLoopBlock() );
+		await editor.insertBlock( queryLoopBlock( true ) );
+		// Doesn't exclude, so no change above it can affect it.
+		await editor.insertBlock( queryLoopBlock() );
+
+		await expect
+			.poll( () => isExcluded( editor.canvas ), { timeout: 15000 } )
+			.toBe( true );
+
+		const loops = editor.canvas.locator( '.wp-block-query' );
+		await expect( loops ).toHaveCount( 3 );
+		for ( let i = 0; i < 3; i++ ) {
+			await expect( loops.nth( i ) ).not.toHaveAttribute( 'aria-busy' );
+		}
+
+		// Show one post fewer in the first loop.
+		await page.evaluate( () => {
+			const { select, dispatch } = window.wp.data;
+			const editorStore = select( 'core/block-editor' );
+			const [ first ] = editorStore.getBlocksByName( 'core/query' );
+			dispatch( 'core/block-editor' ).updateBlockAttributes( first, {
+				query: {
+					...editorStore.getBlockAttributes( first ).query,
+					perPage: 2,
+				},
+			} );
+		} );
+
+		// The changed loop, and the later one that excludes its posts. All
+		// loops are marked in one update, so the third is settled by now.
+		await expect( loops.nth( 0 ) ).toHaveAttribute( 'aria-busy', 'true' );
+		await expect( loops.nth( 1 ) ).toHaveAttribute( 'aria-busy', 'true' );
+		await expect( loops.nth( 2 ) ).not.toHaveAttribute( 'aria-busy' );
+
+		// Cleared when the preview arrives, which the second loop shows.
+		await expect( loops.nth( 0 ) ).not.toHaveAttribute( 'aria-busy', {
+			timeout: 15000,
+		} );
+		await expect( loops.nth( 1 ) ).not.toHaveAttribute( 'aria-busy' );
+		await expect
+			.poll(
+				async () => ( await loopTitles( editor.canvas ) )[ 0 ].length
+			)
+			.toBe( 2 );
+	} );
+
 	test( 'keeps the preview, without a new request, for display-only edits', async ( {
 		admin,
 		editor,
