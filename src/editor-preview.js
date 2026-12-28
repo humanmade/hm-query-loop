@@ -8,8 +8,8 @@
  * end does and returns the posts each one showed. Each Post Template then
  * fetches exactly those posts.
  *
- * The same goes for the Query Loops of an archive template, which the endpoint
- * previews with an archive the template is used for.
+ * The same goes for the Query Loops of a template, which the endpoint previews
+ * with something the template is used for, such as a term or a post.
  *
  * Until a loop has a result, its Post Template previews as core would have.
  * While a change is on its way to the preview, the loops it may affect are
@@ -36,7 +36,7 @@ import { registerPlugin } from '@wordpress/plugins';
 /**
  * Internal dependencies
  */
-import { getArchiveTemplate } from './archive-template';
+import { getTemplate } from './template';
 
 /**
  * How long to wait after the last change before asking for a new preview.
@@ -120,7 +120,7 @@ const DEFAULT_STATE = {
 	// What the last preview was for: a post or template, its loops, and their
 	// requests, in order.
 	previewed: { target: null, clientIds: [], requests: [] },
-	// The archive a template was last previewed with.
+	// What a template was last previewed with.
 	context: null,
 	// What was chosen to preview each template with, by template slug.
 	previewAs: {},
@@ -188,8 +188,7 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		 *
 		 * @param {string} template       Template slug.
 		 * @param {Object} previewAs      What to preview it with.
-		 * @param {string} previewAs.type What it is, as in the context. Only `term` so far.
-		 * @param {number} previewAs.id   Its ID.
+		 * @param {string} previewAs.type What it is, as in the context. The rest depends on it.
 		 * @return {Object} Action.
 		 */
 		setPreviewAs: ( template, previewAs ) => ( {
@@ -259,10 +258,10 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		},
 
 		/**
-		 * Get the archive a template was last previewed with.
+		 * Get what a template was last previewed with.
 		 *
 		 * @param {Object} state Store state.
-		 * @return {Object|null} Archive, as the endpoint describes it.
+		 * @return {Object|null} An archive or post, as the endpoint describes it.
 		 */
 		getContext( state ) {
 			return state.context;
@@ -273,7 +272,7 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		 *
 		 * @param {Object} state    Store state.
 		 * @param {string} template Template slug.
-		 * @return {Object|null} Its type and ID, or null for the endpoint's default.
+		 * @return {Object|null} What was chosen, or null for the endpoint's default.
 		 */
 		getPreviewAs( state, template ) {
 			return state.previewAs[ template ] ?? null;
@@ -301,7 +300,7 @@ const PreviewSync = () => {
 			? id
 			: null;
 	}, [] );
-	const template = useSelect( getArchiveTemplate, [] );
+	const template = useSelect( getTemplate, [] );
 	const previewAs = useSelect(
 		( select ) => select( store ).getPreviewAs( template ),
 		[ template ]
@@ -314,10 +313,10 @@ const PreviewSync = () => {
 		// With "Show template" on, the template's blocks are in the editor
 		// too. Only the post's own loops are previewed, so the preview is the
 		// same either way; sites record what a template shows with the
-		// hm_query_loop_before_editor_preview action. An archive template
-		// being edited itself has all of its loops previewed.
+		// hm_query_loop_before_editor_preview action. A template being
+		// edited itself has all of its loops previewed.
 		const showsTemplate =
-			! getArchiveTemplate( select ) &&
+			! getTemplate( select ) &&
 			getBlocksByName( 'core/post-content' ).length > 0;
 
 		return (

@@ -1,8 +1,8 @@
 /**
- * Tests for the editor preview of archive templates.
+ * Tests for the editor preview of templates.
  *
- * In the site editor, each loop of an archive template shows the posts a
- * visitor to that archive sees.
+ * In the site editor, each loop of a template shows the posts a visitor to a
+ * page using that template sees.
  */
 const { test, expect } = require( './fixtures' );
 
@@ -70,7 +70,7 @@ const visitorTitles = async ( browser, url ) => {
 	return titles;
 };
 
-test.describe( 'Editor preview of archive templates', () => {
+test.describe( 'Editor preview of templates', () => {
 	const created = [];
 	const categories = {};
 
@@ -168,7 +168,8 @@ test.describe( 'Editor preview of archive templates', () => {
 			await requestUtils.rest( {
 				path,
 				method: 'DELETE',
-				params: { force: true },
+				// Users can't be deleted without saying who gets their posts.
+				params: { force: true, reassign: 1 },
 			} );
 		}
 	} );
@@ -384,6 +385,141 @@ test.describe( 'Editor preview of archive templates', () => {
 		);
 	} );
 
+	test( 'previews a template for an author, a month, or whatever else it is used for', async ( {
+		blockEditor,
+		browser,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const author = await create( requestUtils, '/wp/v2/users', {
+			username: 'template-preview-writer',
+			name: 'Template preview writer',
+			password: 'template-preview-writer',
+			email: 'template-preview-writer@example.org',
+			roles: [ 'author' ],
+		} );
+		for ( const i of [ 1, 2 ] ) {
+			await create( requestUtils, '/wp/v2/posts', {
+				title: `Post 3 by the writer ${ i }`,
+				status: 'publish',
+				date: `2002-02-0${ i }T00:00:00`,
+				author: author.id,
+			} );
+		}
+
+		await withTemplate(
+			requestUtils,
+			'archive',
+			inherited( 4 ) + other(),
+			async () => {
+				const byWriter = [
+					[ 'Post 3 by the writer 2', 'Post 3 by the writer 1' ],
+					titled( 3, 4, 5 ),
+				];
+				const inJanuary = [ titled( 1, 2, 3, 4 ), titled( 5, 6, 7 ) ];
+				expect( await visitorTitles( browser, author.link ) ).toEqual(
+					byWriter
+				);
+				expect(
+					await visitorTitles( browser, `${ BASE_URL }/?m=200201` )
+				).toEqual( inJanuary );
+
+				await blockEditor.visitSiteEditor( 'archive' );
+				await blockEditor.openSettingsSidebar();
+				await page
+					.getByRole( 'tab', { name: 'Template', exact: true } )
+					.click();
+				await blockEditor.expandPanel( 'Template preview' );
+
+				const kind = page.getByRole( 'combobox', {
+					name: 'Preview as',
+				} );
+				const picker = page.getByRole( 'combobox', {
+					name: 'Show posts from',
+				} );
+				const choose = async ( name ) => {
+					await picker.click();
+					await picker.fill( name );
+					await page.getByRole( 'option', { name } ).click();
+				};
+				const expectPreview = ( expected ) =>
+					expect
+						.poll( () => loopTitles( editor.canvas ), {
+							timeout: 20000,
+						} )
+						.toEqual( expected );
+
+				await kind.selectOption( 'Author' );
+				await expect( picker ).toHaveValue( 'admin' );
+				await choose( 'Template preview writer' );
+				await expectPreview( byWriter );
+
+				await kind.selectOption( 'Date' );
+				await expect( picker ).toHaveValue( /\d{4}$/ );
+				await choose( 'January 2002' );
+				await expectPreview( inJanuary );
+			}
+		);
+	} );
+
+	test( 'previews the template of a single post as on that post', async ( {
+		blockEditor,
+		browser,
+		editor,
+		requestUtils,
+	} ) => {
+		const [ post ] = await requestUtils.rest( {
+			path: '/wp/v2/posts',
+			params: { search: titled( 4 )[ 0 ] },
+		} );
+		const template = `single-post-${ post.slug }`;
+		// Related posts, without the one being viewed, then more of them.
+		const related = {
+			inherit: false,
+			taxQuery: { category: [ categories.main.id ] },
+			excludeCurrent: true,
+		};
+		const loops = [
+			queryLoop( related ),
+			queryLoop( related, { excludeDisplayed: true } ),
+		];
+		const expected = [ titled( 1, 2, 3 ), titled( 5, 6 ) ];
+
+		await withTemplate(
+			requestUtils,
+			template,
+			loops.join( '' ),
+			async () => {
+				expect( await visitorTitles( browser, post.link ) ).toEqual(
+					expected
+				);
+				await blockEditor.visitSiteEditor( template );
+				await expect
+					.poll( () => loopTitles( editor.canvas ), {
+						timeout: 20000,
+					} )
+					.toEqual( expected );
+			}
+		);
+
+		// The template for every post, with this post chosen.
+		const response = await preview( requestUtils, {
+			template: 'single',
+			preview_as: { type: 'post', id: post.id },
+			blocks: loops,
+		} );
+		expect( response.context ).toMatchObject( {
+			type: 'post',
+			id: post.id,
+			can_choose: true,
+		} );
+		expect( response.loops.map( ( ids ) => ids.length ) ).toEqual( [
+			3, 2,
+		] );
+		expect( response.loops.flat() ).not.toContain( post.id );
+	} );
+
 	test( 'only accepts a known type of thing to preview a template with', async ( {
 		requestUtils,
 	} ) => {
@@ -410,7 +546,7 @@ test.describe( 'Editor preview of archive templates', () => {
 	test( 'reports nothing for templates it cannot preview', async ( {
 		requestUtils,
 	} ) => {
-		for ( const template of [ 'search', 'single', 'category-no-such' ] ) {
+		for ( const template of [ 'search', '404', 'category-no-such' ] ) {
 			const response = await preview( requestUtils, {
 				template,
 				blocks: [ inherited( 4 ) ],
