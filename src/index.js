@@ -248,15 +248,47 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 		// Get available presets from PHP.
 		const availablePresets = window.hmQueryLoopPresets?.presets || [];
 		const selectedPreset = query.hmPreset || '';
+		const isPresetSupported = ( preset ) =>
+			! isInheritQuery || preset.supportsInherit;
 
 		// Build preset options for the dropdown.
 		const presetOptions = [
 			{ label: __( '— None —', 'hm-query-loop' ), value: '' },
-			...availablePresets.map( ( preset ) => ( {
-				label: preset.label,
-				value: preset.name,
-			} ) ),
+			...availablePresets
+				// A chosen preset stays listed when the loop is switched to
+				// inherit, so the control shows what is saved.
+				.filter(
+					( preset ) =>
+						isPresetSupported( preset ) ||
+						preset.name === selectedPreset
+				)
+				.map( ( preset ) => ( {
+					label: preset.label,
+					value: preset.name,
+					disabled: ! isPresetSupported( preset ),
+				} ) ),
 		];
+		const hasSupportedPresets = availablePresets.some( isPresetSupported );
+		const isSelectedUnsupported = availablePresets.some(
+			( preset ) =>
+				preset.name === selectedPreset && ! isPresetSupported( preset )
+		);
+
+		let presetHelp = __(
+			'Apply a predefined query configuration.',
+			'hm-query-loop'
+		);
+		if ( ! hasSupportedPresets ) {
+			presetHelp = __(
+				'Presets only work with the Custom query type.',
+				'hm-query-loop'
+			);
+		} else if ( isSelectedUnsupported ) {
+			presetHelp = __(
+				'This preset only works with the Custom query type, so it has no effect here.',
+				'hm-query-loop'
+			);
+		}
 
 		return (
 			<>
@@ -272,18 +304,8 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 						{ availablePresets.length > 0 && (
 							<SelectControl
 								label={ __( 'Query Preset', 'hm-query-loop' ) }
-								help={
-									isInheritQuery
-										? __(
-												'Presets only work with the Custom query type.',
-												'hm-query-loop'
-										  )
-										: __(
-												'Apply a predefined query configuration.',
-												'hm-query-loop'
-										  )
-								}
-								disabled={ isInheritQuery }
+								help={ presetHelp }
+								disabled={ ! hasSupportedPresets }
 								value={ selectedPreset }
 								options={ presetOptions }
 								onChange={ ( value ) =>

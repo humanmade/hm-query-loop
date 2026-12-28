@@ -259,6 +259,34 @@ function set_original_query_args( WP_Query $query, array $original ): void {
 }
 
 /**
+ * Run the main query with new args, but keep what the page is.
+ *
+ * WP_Query works out what is being viewed from its args, so a category filter
+ * added to a tag archive would make it that category's archive, and change its
+ * title. The page number is left as the new args have it.
+ *
+ * @param WP_Query $query The main query.
+ * @param array    $args  Query args.
+ */
+function query_keeping_archive( WP_Query $query, array $args ): void {
+	$queried_object = $query->get_queried_object();
+	$queried_object_id = $query->get_queried_object_id();
+	$conditionals = array_filter(
+		get_object_vars( $query ),
+		fn ( $name ) => strpos( $name, 'is_' ) === 0 && $name !== 'is_paged',
+		ARRAY_FILTER_USE_KEY
+	);
+
+	$query->query( $args );
+
+	foreach ( $conditionals as $name => $value ) {
+		$query->$name = $value;
+	}
+	$query->queried_object = $queried_object;
+	$query->queried_object_id = $queried_object_id;
+}
+
+/**
  * Get used post IDs for a specific query loop.
  *
  * @param string $query_id Query loop block ID.
@@ -418,8 +446,22 @@ function pre_render_block( $pre_render, $parsed_block ) {
 
 	$original_query_args = $query_args;
 	$query_args = modify_query_from_block_attrs( $query_args, $attrs );
+	$preset = QueryPresets\get_inherited_preset( $attrs );
 
-	$wp_query->query( $query_args );
+	if ( $preset ) {
+		$query_args = QueryPresets\apply_inherited_preset( $preset, $query_args );
+
+		// The preset may have chosen posts itself, which take precedence over
+		// the exclusions already in the args.
+		if ( ! empty( $attrs['hmQueryLoop']['excludeDisplayed'] ) ) {
+			$query_args = exclude_posts_from_query( $query_args, get_displayed_post_ids() );
+		}
+
+		query_keeping_archive( $wp_query, $query_args );
+	} else {
+		$wp_query->query( $query_args );
+	}
+
 	set_original_query_args( $wp_query, $original_query_args );
 
 	// ElasticPress and similar plugins use posts_pre_query to return cached results,

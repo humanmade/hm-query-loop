@@ -57,6 +57,14 @@ namespace {
 		return $GLOBALS['current_post_id'];
 	}
 
+	function is_singular() {
+		return $GLOBALS['is_singular'] ?? false;
+	}
+
+	function get_queried_object_id() {
+		return 56;
+	}
+
 	function _doing_it_wrong( ...$args ) {}
 
 	function __( $text, $domain = null ) {
@@ -77,8 +85,10 @@ namespace HM\QueryLoop\Tests\Presets {
 	use WP_Block;
 	use WP_REST_Request;
 
+	use function HM\QueryLoop\QueryPresets\apply_inherited_preset;
 	use function HM\QueryLoop\QueryPresets\apply_query_preset;
 	use function HM\QueryLoop\QueryPresets\filter_query_loop_block_query_vars;
+	use function HM\QueryLoop\QueryPresets\get_inherited_preset;
 	use function HM\QueryLoop\QueryPresets\modify_rest_query_for_preset;
 	use function HM\QueryLoop\QueryPresets\register_query_preset;
 
@@ -201,6 +211,38 @@ namespace HM\QueryLoop\Tests\Presets {
 
 	// An unregistered preset is still a no-op.
 	check( 'unknown preset: query vars untouched', apply_query_preset( 'nope', [ 'orderby' => 'date' ], [] ), [ 'orderby' => 'date' ] );
+
+	// Presets have to opt in to loops that inherit the main query.
+	register_query_preset(
+		'inheritable',
+		'Inheritable',
+		function ( array $query_vars, array $context ): array {
+			$GLOBALS['seen_context']['inheritable'] = $context;
+			$query_vars['orderby'] = 'title';
+			return $query_vars;
+		},
+		[ 'supports_inherit' => true ]
+	);
+	$using = fn ( $name ) => [ 'query' => [ 'inherit' => true, 'hmPreset' => $name ] ];
+
+	check( 'inherited: a preset that opts in is used', get_inherited_preset( $using( 'inheritable' ) ), 'inheritable' );
+	check( 'inherited: other presets are not', get_inherited_preset( $using( 'records_context' ) ), '' );
+	check( 'inherited: nor are unknown ones', get_inherited_preset( $using( 'nope' ) ), '' );
+	check( 'inherited: nor is a missing one', get_inherited_preset( [] ), '' );
+
+	$inherited_vars = apply_inherited_preset( 'inheritable', [ 'cat' => 3, 'posts_per_page' => 4, 'paged' => 2 ] );
+	check( 'inherited: the main query args are kept', $inherited_vars, [ 'cat' => 3, 'posts_per_page' => 4, 'paged' => 2, 'orderby' => 'title' ] );
+	check( 'inherited: context', $seen_context['inheritable'], [
+		'post_id'        => 0,
+		'is_rest'        => false,
+		'is_inherited'   => true,
+		'block_instance' => null,
+		'block'          => [ 'perPage' => 4, 'page' => 2 ],
+	] );
+	$GLOBALS['is_singular'] = true;
+	apply_inherited_preset( 'inheritable', [] );
+	check( 'inherited: post_id is the post being viewed', $seen_context['inheritable']['post_id'], 56 );
+	check( 'custom loops: is_inherited false', $frontend['is_inherited'], false );
 
 	printf( "\n%d checks, %d failures\n", $checks, $failures );
 

@@ -5,33 +5,66 @@
 const { test, expect } = require( './fixtures' );
 
 /**
- * Switch the selected Query Loop to the Custom query type, as presets don't
- * apply to loops that inherit the main query.
+ * Set whether the selected Query Loop inherits the main query.
  *
- * @param {import('@playwright/test').Page} page Page.
+ * @param {import('@playwright/test').Page} page    Page.
+ * @param {boolean}                         inherit Whether it inherits.
  */
-const useCustomQuery = ( page ) =>
-	page.evaluate( () => {
-		const { getSelectedBlock } =
-			window.wp.data.select( 'core/block-editor' );
-		const { clientId, attributes } = getSelectedBlock();
+const setInherit = ( page, inherit ) =>
+	page.evaluate( ( value ) => {
+		const { clientId, attributes } = window.wp.data
+			.select( 'core/block-editor' )
+			.getSelectedBlock();
 		window.wp.data
 			.dispatch( 'core/block-editor' )
 			.updateBlockAttributes( clientId, {
 				query: {
 					...attributes.query,
 					postType: 'post',
-					inherit: false,
+					inherit: value,
 				},
 			} );
-	} );
+	}, inherit );
+
+const useCustomQuery = ( page ) => setInherit( page, false );
 
 test.describe( 'Query Presets', () => {
-	test( 'should disable the preset dropdown on inherited loops', async ( {
+	test( 'should only offer inherited loops the presets that support them', async ( {
 		page,
 		blockEditor,
 	} ) => {
 		await blockEditor.visitSiteEditor( 'index', 'twentytwentyfive' );
+		await blockEditor.selectBlock.byName( 'core/query' );
+		await blockEditor.openSettingsSidebar();
+		await blockEditor.queryBlock.openSettingsPanel();
+
+		const select = page.getByRole( 'combobox', { name: 'Query Preset' } );
+		await expect( select.locator( 'option' ) ).toHaveText( [
+			'— None —',
+			'Inherited: Z-A',
+			'Inherited: Breaking',
+		] );
+
+		// A chosen preset that stops being supported is still shown.
+		await useCustomQuery( page );
+		await select.selectOption( 'alphabetical_title' );
+		await setInherit( page, true );
+		await expect( select ).toHaveValue( 'alphabetical_title' );
+		await expect(
+			page.getByText( 'so it has no effect here' )
+		).toBeVisible();
+	} );
+
+	test( 'should disable the preset dropdown on inherited loops if no preset supports them', async ( {
+		page,
+		blockEditor,
+	} ) => {
+		await blockEditor.visitSiteEditor( 'index', 'twentytwentyfive' );
+		await page.evaluate( () =>
+			window.hmQueryLoopPresets.presets.forEach( ( preset ) => {
+				preset.supportsInherit = false;
+			} )
+		);
 		await blockEditor.selectBlock.byName( 'core/query' );
 		await blockEditor.openSettingsSidebar();
 		await blockEditor.queryBlock.openSettingsPanel();
@@ -61,6 +94,8 @@ test.describe( 'Query Presets', () => {
 
 		// Expand Extra Query Loop Settings
 		await blockEditor.queryBlock.openSettingsPanel();
+
+		await useCustomQuery( page );
 
 		// Check for the Query Preset dropdown
 		const presetLabel = page.locator( 'label:has-text("Query Preset")' );

@@ -453,4 +453,65 @@ test.describe( 'Editor preview of archive templates', () => {
 			} );
 		}
 	} );
+
+	test( 'applies a preset to one inherited loop, and keeps the archive', async ( {
+		browser,
+		blockEditor,
+		editor,
+		requestUtils,
+	} ) => {
+		const breaking = await create( requestUtils, '/wp/v2/categories', {
+			name: 'Preset breaking',
+			slug: 'preset-breaking',
+		} );
+		const tag = await create( requestUtils, '/wp/v2/tags', {
+			name: 'Preset tag',
+		} );
+		for ( const letter of [ 'A', 'B', 'C' ] ) {
+			await create( requestUtils, '/wp/v2/posts', {
+				title: `Preset ${ letter }`,
+				status: 'publish',
+				date: `2001-01-0${ letter.charCodeAt( 0 ) - 60 }T00:00:00`,
+				tags: [ tag.id ],
+				categories: letter === 'B' ? [ breaking.id ] : [],
+			} );
+		}
+
+		const withPreset = ( hmPreset, settings = {} ) =>
+			queryLoop( { inherit: true, hmPreset }, settings );
+
+		await withTemplate(
+			requestUtils,
+			`tag-${ tag.slug }`,
+			withPreset( 'inherit_breaking' ) +
+				'<!-- wp:query-title {"type":"archive"} /-->' +
+				withPreset( 'inherit_title_desc', { excludeDisplayed: true } ) +
+				// Doesn't support inherited loops, so is ignored.
+				withPreset( 'alphabetical_title' ),
+			async () => {
+				const expected = [
+					[ 'Preset B' ],
+					[ 'Preset C', 'Preset A' ],
+					[ 'Preset C', 'Preset B', 'Preset A' ],
+				];
+				expect( await visitorTitles( browser, tag.link ) ).toEqual(
+					expected
+				);
+
+				const page = await browser.newPage();
+				await page.goto( tag.link );
+				await expect(
+					page.locator( '.wp-block-query-title' )
+				).toContainText( 'Preset tag' );
+				await page.close();
+
+				await blockEditor.visitSiteEditor( `tag-${ tag.slug }` );
+				await expect
+					.poll( () => loopTitles( editor.canvas ), {
+						timeout: 20000,
+					} )
+					.toEqual( expected );
+			}
+		);
+	} );
 } );

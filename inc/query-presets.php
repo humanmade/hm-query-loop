@@ -15,7 +15,7 @@ use WP_Block;
 /**
  * Registered query presets.
  *
- * @var array<string, array{label: string, callback: callable}>
+ * @var array<string, array{label: string, callback: callable, supports_inherit: bool}>
  */
 $registered_presets = [];
 
@@ -31,9 +31,18 @@ $registered_presets = [];
  *                           which despite the name is pagination metadata ('perPage', 'page').
  *                           'block_instance' is null on REST requests, because the editor preview
  *                           queries the collection endpoint directly: no block is being rendered.
+ *                           It is also null when 'is_inherited' (bool) is true: the main query is
+ *                           re-run before the block renders.
+ * @param array    $args     {
+ *     Optional. What the preset supports.
+ *
+ *     @type bool $supports_inherit Whether it can be used on loops that inherit the main query.
+ *                                  The callback then receives the main query's args, and should
+ *                                  add to any filters already in them. Default false.
+ * }
  * @return bool True on success, false if preset already exists.
  */
-function register_query_preset( string $name, string $label, callable $callback ): bool {
+function register_query_preset( string $name, string $label, callable $callback, array $args = [] ): bool {
 	global $registered_presets;
 
 	if ( isset( $registered_presets[ $name ] ) ) {
@@ -50,8 +59,9 @@ function register_query_preset( string $name, string $label, callable $callback 
 	}
 
 	$registered_presets[ $name ] = [
-		'label'    => $label,
-		'callback' => $callback,
+		'label'            => $label,
+		'callback'         => $callback,
+		'supports_inherit' => ! empty( $args['supports_inherit'] ),
 	];
 
 	return true;
@@ -77,7 +87,7 @@ function unregister_query_preset( string $name ): bool {
 /**
  * Get all registered query presets.
  *
- * @return array<string, array{label: string, callback: callable}> Registered presets.
+ * @return array<string, array{label: string, callback: callable, supports_inherit: bool}> Registered presets.
  */
 function get_registered_presets(): array {
 	global $registered_presets;
@@ -88,7 +98,7 @@ function get_registered_presets(): array {
  * Get a specific query preset by name.
  *
  * @param string $name Preset identifier.
- * @return array{label: string, callback: callable}|null Preset data or null if not found.
+ * @return array{label: string, callback: callable, supports_inherit: bool}|null Preset data or null if not found.
  */
 function get_query_preset( string $name ): ?array {
 	global $registered_presets;
@@ -191,6 +201,7 @@ function modify_rest_query_for_preset( array $args, \WP_REST_Request $request ):
 	$context = [
 		'post_id'        => $request->get_param( 'post_id' ) ?? get_the_ID() ?? 0,
 		'is_rest'        => true,
+		'is_inherited'   => false,
 		// Set explicitly, so the context has one shape and presets can read it with
 		// `?->` and no isset() check. REST renders no block: the editor preview
 		// queries the collection endpoint.
@@ -226,6 +237,7 @@ function filter_query_loop_block_query_vars( array $query_vars, WP_Block $block,
 		// what the block is rendering for.
 		'post_id'        => $block_context['postId'] ?? get_the_ID() ?? 0,
 		'is_rest'        => false,
+		'is_inherited'   => false,
 		// Presets need the block itself to reach core's context — termId and taxonomy
 		// inside a Term Template, postId, and so on. 'block' below is not that.
 		'block_instance' => $block,
@@ -236,6 +248,41 @@ function filter_query_loop_block_query_vars( array $query_vars, WP_Block $block,
 	];
 
 	return apply_query_preset( $preset_name, $query_vars, $context );
+}
+
+/**
+ * Get the preset an inherited loop uses, if the preset supports that.
+ *
+ * @param array $attrs Query Loop block attributes.
+ * @return string Preset identifier, or an empty string.
+ */
+function get_inherited_preset( array $attrs ): string {
+	$name = $attrs['query']['hmPreset'] ?? '';
+	$preset = is_string( $name ) ? get_query_preset( $name ) : null;
+
+	return ! empty( $preset['supports_inherit'] ) ? $name : '';
+}
+
+/**
+ * Apply a preset to the main query, for a loop that inherits it.
+ *
+ * @param string $name       Preset identifier.
+ * @param array  $query_vars The main query's args, with the loop's settings.
+ * @return array Modified query args.
+ */
+function apply_inherited_preset( string $name, array $query_vars ): array {
+	return apply_query_preset( $name, $query_vars, [
+		// On an archive the global post is only the first in the list, not
+		// something the loop is about.
+		'post_id'        => is_singular() ? get_queried_object_id() : 0,
+		'is_rest'        => false,
+		'is_inherited'   => true,
+		'block_instance' => null,
+		'block'          => [
+			'perPage' => $query_vars['posts_per_page'] ?? get_option( 'posts_per_page', 10 ),
+			'page'    => max( 1, (int) ( $query_vars['paged'] ?? 1 ) ),
+		],
+	] );
 }
 
 /**
@@ -250,8 +297,9 @@ function enqueue_presets_data(): void {
 	$presets_for_js = [];
 	foreach ( $presets as $name => $preset ) {
 		$presets_for_js[] = [
-			'name'  => $name,
-			'label' => $preset['label'],
+			'name'            => $name,
+			'label'           => $preset['label'],
+			'supportsInherit' => $preset['supports_inherit'],
 		];
 	}
 
