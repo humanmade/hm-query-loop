@@ -24,7 +24,7 @@ For query loops that do not inherit the main query, the exclusion is applied in 
 
 **Editor Preview**: In the post editor, the page's query loops are rendered on the server in order, as on the front end, and each loop previews exactly the posts it would show. Exclusions, presets and pinned posts all appear in the preview. Inherited loops in a post keep core's preview.
 
-The loops of an archive template, inherited ones included, are previewed the same way in the site editor. A template for one archive, such as `category-news`, is previewed with that archive. One used for several, such as `category`, is previewed with the term with the most posts, and **Template preview** in a Query Loop's settings chooses another. The choice isn't saved. Search, date, author and single templates keep core's preview, and so does an inherited loop showing more than one post type.
+The loops of an archive template, inherited ones included, are previewed the same way in the site editor. A template for one archive, such as `category-news`, is previewed with that archive. One used for several, such as `category`, is previewed with the term with the most posts, and **Template preview** in the template's settings chooses another. The choice isn't saved. Search, date, author and single templates keep core's preview, and so does an inherited loop showing more than one post type.
 
 In a post, only the post's own loops are previewed this way. With "Show template" on, loops in the template keep core's preview, and the post's loops preview the same posts whether the template is shown or not.
 

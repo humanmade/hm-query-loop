@@ -141,10 +141,10 @@ test.describe( 'Editor preview of archive templates', () => {
 
 		// Newest first: 1-6 are in the main category, 3-9 in the other. Old
 		// enough that no other test's loops show them, and titled to sort
-		// before the posts that tests of Z-A presets expect.
+		// in the middle of the test posts, away from what A-Z and Z-A loops show.
 		for ( let i = 1; i <= 9; i++ ) {
 			await create( requestUtils, '/wp/v2/posts', {
-				title: `Archive preview ${ i }`,
+				title: `Post 3 archive preview ${ i }`,
 				status: 'publish',
 				date: `2002-01-${ 20 - i }T00:00:00`,
 				categories: [
@@ -156,7 +156,7 @@ test.describe( 'Editor preview of archive templates', () => {
 
 		// Newer than the rest, but not for visitors.
 		await create( requestUtils, '/wp/v2/posts', {
-			title: 'Archive preview private',
+			title: 'Post 3 archive preview private',
 			status: 'private',
 			date: '2002-01-25T00:00:00',
 			categories: [ categories.main.id, categories.other.id ],
@@ -174,7 +174,7 @@ test.describe( 'Editor preview of archive templates', () => {
 	} );
 
 	const titled = ( ...numbers ) =>
-		numbers.map( ( i ) => `Archive preview ${ i }` );
+		numbers.map( ( i ) => `Post 3 archive preview ${ i }` );
 
 	test( 'shows an inherited loop, and one excluding its posts, as a visitor sees them', async ( {
 		browser,
@@ -351,8 +351,10 @@ test.describe( 'Editor preview of archive templates', () => {
 			inherited( 4 ) + other(),
 			async () => {
 				await blockEditor.visitSiteEditor( 'category' );
-				await blockEditor.selectBlock.byName( 'core/query' );
 				await blockEditor.openSettingsSidebar();
+				await page
+					.getByRole( 'tab', { name: 'Template', exact: true } )
+					.click();
 				await blockEditor.expandPanel( 'Template preview' );
 
 				const picker = page.getByRole( 'combobox', {

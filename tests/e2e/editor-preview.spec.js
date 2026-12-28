@@ -124,11 +124,11 @@ test.describe( 'Editor preview endpoint', () => {
 		expect( second.filter( ( id ) => first.includes( id ) ) ).toEqual( [] );
 
 		// Without the exclusion, both loops show the same posts.
-		const [ , unexcluded ] = await preview( requestUtils, page.id, [
+		const [ one, two ] = await preview( requestUtils, page.id, [
 			queryLoop(),
 			queryLoop(),
 		] );
-		expect( unexcluded ).toEqual( first );
+		expect( two ).toEqual( one );
 	} );
 
 	test( 'applies query presets', async ( { requestUtils } ) => {
