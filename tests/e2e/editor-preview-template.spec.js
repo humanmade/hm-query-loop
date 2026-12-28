@@ -470,7 +470,7 @@ test.describe( 'Editor preview of archive templates', () => {
 		} );
 		for ( const letter of [ 'A', 'B', 'C' ] ) {
 			await create( requestUtils, '/wp/v2/posts', {
-				title: `Preset ${ letter }`,
+				title: `Archive preset ${ letter }`,
 				status: 'publish',
 				date: `2001-01-0${ letter.charCodeAt( 0 ) - 60 }T00:00:00`,
 				tags: [ tag.id ],
@@ -491,9 +491,13 @@ test.describe( 'Editor preview of archive templates', () => {
 				withPreset( 'alphabetical_title' ),
 			async () => {
 				const expected = [
-					[ 'Preset B' ],
-					[ 'Preset C', 'Preset A' ],
-					[ 'Preset C', 'Preset B', 'Preset A' ],
+					[ 'Archive preset B' ],
+					[ 'Archive preset C', 'Archive preset A' ],
+					[
+						'Archive preset C',
+						'Archive preset B',
+						'Archive preset A',
+					],
 				];
 				expect( await visitorTitles( browser, tag.link ) ).toEqual(
 					expected

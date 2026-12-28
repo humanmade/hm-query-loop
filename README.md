@@ -238,11 +238,13 @@ with whatever is already in them:
     'Most popular',
     function( $query_vars, $context ) {
         // Add to any meta query the main query has. Sorting by the score alone would
-        // drop posts without one, so include those too, after the rest.
+        // drop posts without one, so include those too, after the rest. Sort by the
+        // NOT EXISTS clause: it only ever reads the score, where the EXISTS one would
+        // sort unscored posts by whatever other meta they have.
         $query_vars['meta_query'][] = [
             'relation' => 'OR',
-            'score'    => [ 'key' => 'popularity', 'type' => 'NUMERIC' ],
-            'unscored' => [ 'key' => 'popularity', 'compare' => 'NOT EXISTS' ],
+            'score'    => [ 'key' => 'popularity', 'compare' => 'NOT EXISTS', 'type' => 'NUMERIC' ],
+            [ 'key' => 'popularity', 'compare' => 'EXISTS' ],
         ];
         $query_vars['orderby'] = [ 'score' => 'DESC', 'date' => 'DESC' ];
 
