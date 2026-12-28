@@ -89,7 +89,10 @@ Core's Post Template fetches its own posts from the REST API, so on its own a pr
 - `withLoopPreview` (`editor.BlockEdit`, priority 5, so innermost) replaces the Post Template's `query` context with `include` + `orderBy: include` for those posts (at most 100, the REST API's limit). Other HOCs still see the loop's real query
 - Results are stored by loop client ID. A loop keeps its last result while a newer request is pending, so loops don't drop back to core's preview (and flicker) between results; a loop with no result yet uses core's preview
 - While a change is pending, the loops it may affect are marked as updating (`setUpdating`/`isLoopUpdating`): from the first loop whose request differs from the last preview, that loop, any later loop that changed, and any later loop with `excludeDisplayed`. Set at once (before the debounce), cleared when the result arrives or the request fails. `withUpdatingState` (`editor.BlockListBlock`) adds `is-hm-query-loop-updating` and `aria-busy` to those loops' own block wrappers, without adding an element around them; `src/index.scss` dims the loop and shows a spinner after a short delay. The loop is marked, not its Post Templates, because themes may lay those and their posts out with `display: contents`, which opacity can't dim. The spinner is `::before`: the editor draws a selected block's outline with `::after`
-- Inherited loops and the site editor (string post IDs) keep core's preview
+- For an archive template, the request has the template's slug instead of a post ID, needs `edit_theme_options`, and covers all of the template's top-level loops, including those in template parts. `resolve_template()` works out an archive to preview it with (a specific template's own; else the chosen term, or the one with the most posts), and its main query is run into both `$wp_query` and `$wp_the_query`, so `is_main_query()` callbacks apply and `pre_render_block` can re-run it for inherited loops. An inherited loop's posts are read from `$wp_query`, not `$query_loop_used_posts`, where inherited loops all share the ID -1
+- The response's `post_types` gives the type of an inherited loop's posts, for core's fetch. A loop with several types reports null and keeps core's preview
+- `src/template-preview-control.js` chooses the term. The choice is kept in the preview store, not saved
+- Inherited loops in a post, and templates for anything but an archive, keep core's preview. `hm_query_loop_before_editor_preview` passes a post, so it doesn't fire for templates
 
 ### Multiple Post Templates
 A non-inherited Query Loop can contain multiple `core/post-template` blocks, each showing a different slice of the results:
@@ -138,13 +141,15 @@ The plugin provides a PHP API for registering custom query presets that can be s
 - `hm-query-loop.php` - Main plugin file with all PHP hooks and query modification logic
 - `inc/query-presets.php` - Query presets registration API and hooks
 - `inc/deferred-exclusions.php` - PHP-side post exclusion and post-template windowing
-- `inc/editor-preview.php` - REST endpoint that renders a post's loops and reports the posts each showed
+- `inc/editor-preview.php` - REST endpoint that renders a post's or archive template's loops and reports the posts each showed
 - `src/editor-preview.js` - Editor store, sync component and Post Template HOC for that preview
+- `src/template-preview-control.js` - Control for the term an archive template is previewed with
 - `docs/query-caching.md` - Why exclusions are applied in PHP, and what is left to do
 - `src/index.js` - Block filters for adding inspector controls and editor preview behavior
 - `tests/php/deferred-exclusions-test.php` - Unit tests for the exclusion planner
 - `tests/php/query-presets-test.php` - Unit tests for the preset callback contract
 - `tests/php/editor-preview-test.php` - Unit tests for the editor preview's block stripping and result reading
+- `tests/php/editor-preview-template-test.php` - Unit tests for which archive a template is previewed with
 - `tests/e2e/fixtures.js` - Playwright test fixtures for WordPress admin
 - `tests/e2e/posts-per-page.spec.js` - E2E tests for posts per page functionality
 - `tests/e2e/query-presets.spec.js` - E2E tests for query presets
@@ -153,6 +158,7 @@ The plugin provides a PHP API for registering custom query presets that can be s
 - `tests/e2e/exclude-with-post-in.spec.js` - E2E tests for exclusion with post__in queries
 - `tests/e2e/viewport-placeholder.spec.js` - E2E tests for lazy viewport placeholder rendering
 - `tests/e2e/editor-preview.spec.js` - E2E tests for the editor preview endpoint and each loop's previewed posts (with `tests/mu-plugins/test-editor-preview.php`)
+- `tests/e2e/editor-preview-template.spec.js` - E2E tests for the editor preview of archive templates
 
 ## Testing Environment
 

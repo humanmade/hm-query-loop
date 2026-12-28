@@ -8,6 +8,9 @@
  * end does and returns the posts each one showed. Each Post Template then
  * fetches exactly those posts.
  *
+ * The same goes for the Query Loops of an archive template, which the endpoint
+ * previews with an archive the template is used for.
+ *
  * Until a loop has a result, its Post Template previews as core would have.
  * While a change is on its way to the preview, the loops it may affect are
  * marked as updating.
@@ -43,6 +46,17 @@ const DEBOUNCE_MS = 500;
  * @type {number}
  */
 const MAX_PER_PAGE = 100;
+
+/**
+ * Slugs of the templates that show an archive.
+ *
+ * The endpoint decides whether it can preview one; this only saves asking
+ * about templates it never can, such as search or single.
+ *
+ * @type {RegExp}
+ */
+const ARCHIVE_TEMPLATE =
+	/^(home|index|front-page|(archive|category|tag|taxonomy)(-.+)?)$/;
 
 /**
  * Loop requests, cached by block object.
@@ -107,8 +121,15 @@ const serializeLoop = ( block ) => {
 const DEFAULT_STATE = {
 	// Posts per loop client ID, from the last preview.
 	posts: {},
-	// The loops and requests the last preview was for, in order.
-	previewed: { clientIds: [], requests: [] },
+	// The type of those posts, for a template's inherited loops.
+	postTypes: {},
+	// What the last preview was for: a post or template, its loops, and their
+	// requests, in order.
+	previewed: { target: null, clientIds: [], requests: [] },
+	// The archive a template was last previewed with.
+	context: null,
+	// The term chosen to preview each template with, by template slug.
+	terms: {},
 	// Loops whose posts may change once the pending preview arrives.
 	updating: {},
 };
@@ -118,9 +139,17 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		switch ( action.type ) {
 			case 'SET_PREVIEW':
 				return {
+					...state,
 					posts: action.posts,
+					postTypes: action.postTypes,
 					previewed: action.previewed,
+					context: action.context,
 					updating: {},
+				};
+			case 'SET_TERM':
+				return {
+					...state,
+					terms: { ...state.terms, [ action.template ]: action.term },
 				};
 			case 'SET_UPDATING':
 				return { ...state, updating: action.updating };
@@ -132,20 +161,42 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		/**
 		 * Store the posts each loop showed in a preview.
 		 *
-		 * @param {string[]}             clientIds Query Loops, as sent.
-		 * @param {string[]}             requests  Their requests, as sent.
-		 * @param {Array<number[]|null>} loops     Posts per loop, as returned.
+		 * @param {Object}   previewed           What was sent.
+		 * @param {string}   previewed.target    Post or template, as a key.
+		 * @param {string[]} previewed.clientIds Query Loops.
+		 * @param {string[]} previewed.requests  Their requests.
+		 * @param {Object}   response            The endpoint's response.
 		 * @return {Object} Action.
 		 */
-		setPreview: ( clientIds, requests, loops ) => ( {
-			type: 'SET_PREVIEW',
-			posts: Object.fromEntries(
-				clientIds.map( ( clientId, i ) => [
-					clientId,
-					loops[ i ] ?? null,
-				] )
-			),
-			previewed: { clientIds, requests },
+		setPreview: ( previewed, response ) => {
+			const byClientId = ( values ) =>
+				Object.fromEntries(
+					previewed.clientIds.map( ( clientId, i ) => [
+						clientId,
+						values?.[ i ] ?? null,
+					] )
+				);
+
+			return {
+				type: 'SET_PREVIEW',
+				posts: byClientId( response?.loops ),
+				postTypes: byClientId( response?.post_types ),
+				previewed,
+				context: response?.context ?? null,
+			};
+		},
+
+		/**
+		 * Choose the term to preview a template with.
+		 *
+		 * @param {string} template Template slug.
+		 * @param {number} term     Term ID.
+		 * @return {Object} Action.
+		 */
+		setTemplateTerm: ( template, term ) => ( {
+			type: 'SET_TERM',
+			template,
+			term,
 		} ),
 
 		/**
@@ -166,7 +217,7 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		 * Get the loops and requests the last preview was for.
 		 *
 		 * @param {Object} state Store state.
-		 * @return {{clientIds: string[], requests: string[]}} Loops and requests, in order.
+		 * @return {{target: string, clientIds: string[], requests: string[]}} Post or template, loops and requests.
 		 */
 		getPreviewed( state ) {
 			return state.previewed;
@@ -196,13 +247,62 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		getLoopPosts( state, clientId ) {
 			return state.posts[ clientId ] ?? null;
 		},
+
+		/**
+		 * Get the type of the posts in an inherited loop's preview.
+		 *
+		 * @param {Object} state    Store state.
+		 * @param {string} clientId Query Loop client ID.
+		 * @return {string|null} Post type, or null if the loop isn't inherited or has no preview.
+		 */
+		getLoopPostType( state, clientId ) {
+			return state.postTypes[ clientId ] ?? null;
+		},
+
+		/**
+		 * Get the archive a template was last previewed with.
+		 *
+		 * @param {Object} state Store state.
+		 * @return {Object|null} Archive, as the endpoint describes it.
+		 */
+		getContext( state ) {
+			return state.context;
+		},
+
+		/**
+		 * Get the term chosen to preview a template with.
+		 *
+		 * @param {Object} state    Store state.
+		 * @param {string} template Template slug.
+		 * @return {number|null} Term ID, or null for the endpoint's default.
+		 */
+		getTemplateTerm( state, template ) {
+			return state.terms[ template ] ?? null;
+		},
 	},
 } );
 
 register( store );
 
 /**
- * Keep the preview up to date with the post's Query Loops.
+ * Get the slug of the archive template being edited.
+ *
+ * @param {Function} select Data store selector.
+ * @return {string|null} Template slug, or null if something else is being edited.
+ */
+export const getArchiveTemplate = ( select ) => {
+	const editor = select( 'core/editor' );
+
+	if ( editor?.getCurrentPostType() !== 'wp_template' ) {
+		return null;
+	}
+
+	const slug = editor.getCurrentPostAttribute( 'slug' );
+	return ARCHIVE_TEMPLATE.test( slug ) ? slug : null;
+};
+
+/**
+ * Keep the preview up to date with the post's or template's Query Loops.
  *
  * @return {null} Renders nothing.
  */
@@ -210,12 +310,20 @@ const PreviewSync = () => {
 	// Two selectors, each returning a value that stays equal while nothing
 	// it depends on changes, so typing elsewhere doesn't re-render this.
 	const postId = useSelect( ( select ) => {
-		const id = select( 'core/editor' )?.getCurrentPostId();
+		const editor = select( 'core/editor' );
+		const id = editor?.getCurrentPostId();
 
-		// Templates in the site editor have string IDs; their loops render
-		// for whatever is being viewed, so they aren't previewed.
-		return Number.isInteger( id ) ? id : null;
+		// Templates and template parts have string IDs, as a rule.
+		return Number.isInteger( id ) &&
+			editor.getCurrentPostType() !== 'wp_template'
+			? id
+			: null;
 	}, [] );
+	const template = useSelect( getArchiveTemplate, [] );
+	const termId = useSelect(
+		( select ) => select( store ).getTemplateTerm( template ),
+		[ template ]
+	);
 
 	const loops = useSelect( ( select ) => {
 		const { getBlock, getBlocksByName, getBlockParentsByBlockName } =
@@ -224,8 +332,11 @@ const PreviewSync = () => {
 		// With "Show template" on, the template's blocks are in the editor
 		// too. Only the post's own loops are previewed, so the preview is the
 		// same either way; sites record what a template shows with the
-		// hm_query_loop_before_editor_preview action.
-		const showsTemplate = getBlocksByName( 'core/post-content' ).length > 0;
+		// hm_query_loop_before_editor_preview action. An archive template
+		// being edited itself has all of its loops previewed.
+		const showsTemplate =
+			! getArchiveTemplate( select ) &&
+			getBlocksByName( 'core/post-content' ).length > 0;
 
 		return (
 			getBlocksByName( 'core/query' )
@@ -253,10 +364,15 @@ const PreviewSync = () => {
 		[ loops ]
 	);
 	const requests = useMemo( () => loops.map( serializeLoop ), [ loops ] );
-	const key = JSON.stringify( [ postId, clientIds, requests ] );
+	const target = JSON.stringify(
+		template
+			? { template, ...( termId ? { term_id: termId } : {} ) }
+			: { post_id: postId }
+	);
+	const key = JSON.stringify( [ target, clientIds, requests ] );
 
 	useEffect( () => {
-		if ( ! postId || ! requests.length ) {
+		if ( ! ( postId || template ) || ! requests.length ) {
 			return;
 		}
 
@@ -266,6 +382,7 @@ const PreviewSync = () => {
 		// later loop excluding posts the loops before it showed.
 		const previewed = registry.select( store ).getPreviewed();
 		const isChanged = ( i ) =>
+			previewed.target !== target ||
 			previewed.clientIds[ i ] !== clientIds[ i ] ||
 			previewed.requests[ i ] !== requests[ i ];
 		const firstChanged = requests.findIndex( ( request, i ) =>
@@ -281,11 +398,14 @@ const PreviewSync = () => {
 		setUpdating(
 			clientIds.filter(
 				( clientId, i ) =>
-					// Inherited loops keep core's preview, so never change here.
-					! loops[ i ].attributes.query?.inherit &&
 					i >= firstChanged &&
-					( isChanged( i ) ||
-						loops[ i ].attributes.hmQueryLoop?.excludeDisplayed )
+					( loops[ i ].attributes.query?.inherit
+						? // In a post, inherited loops keep core's preview, so
+						  // never change here. In a template, each re-runs the
+						  // main query as the last one left it.
+						  !! template
+						: isChanged( i ) ||
+						  loops[ i ].attributes.hmQueryLoop?.excludeDisplayed )
 			)
 		);
 
@@ -297,16 +417,12 @@ const PreviewSync = () => {
 			apiFetch( {
 				path: '/hm-query-loop/v1/preview',
 				method: 'POST',
-				data: { post_id: postId, blocks: requests },
+				data: { ...JSON.parse( target ), blocks: requests },
 				signal: controller.signal,
 			} )
 				.then( ( response ) => {
 					if ( ! controller.signal.aborted ) {
-						setPreview(
-							clientIds,
-							requests,
-							response?.loops ?? []
-						);
+						setPreview( { target, clientIds, requests }, response );
 					}
 				} )
 				.catch( () => {
@@ -358,16 +474,21 @@ const withLoopPreview = createHigherOrderComponent( ( BlockEdit ) => {
 function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 	const { clientId, context } = props;
 
-	const posts = useSelect(
+	const { posts, postType } = useSelect(
 		( select ) => {
 			const parents = select(
 				'core/block-editor'
 			).getBlockParentsByBlockName( clientId, 'core/query' );
 
 			// Only top-level loops are previewed.
-			return parents.length === 1
-				? select( store ).getLoopPosts( parents[ 0 ] )
-				: null;
+			if ( parents.length !== 1 ) {
+				return { posts: null, postType: null };
+			}
+			const { getLoopPosts, getLoopPostType } = select( store );
+			return {
+				posts: getLoopPosts( parents[ 0 ] ),
+				postType: getLoopPostType( parents[ 0 ] ),
+			};
 		},
 		[ clientId ]
 	);
@@ -375,9 +496,9 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 	const postsKey = posts?.join( ',' );
 
 	const previewContext = useMemo( () => {
-		// An inherited loop has no preview; its last result, from before it
-		// was switched to inherit, would be out of date.
-		if ( ! posts || context.query?.inherit ) {
+		// An inherited loop's preview has a post type. Without one, its last
+		// result is from before it was switched to inherit, so out of date.
+		if ( ! posts || ( context.query?.inherit && ! postType ) ) {
 			return context;
 		}
 
@@ -389,7 +510,7 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 		return {
 			...context,
 			query: {
-				postType: context.query?.postType,
+				postType: postType ?? context.query?.postType,
 				perPage: Math.max( include.length, 1 ),
 				offset: 0,
 				order: 'asc',
@@ -399,7 +520,7 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 			},
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ context, postsKey ] );
+	}, [ context, postsKey, postType ] );
 
 	return <BlockEdit { ...props } context={ previewContext } />;
 }

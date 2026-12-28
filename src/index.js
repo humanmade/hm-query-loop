@@ -15,7 +15,7 @@ import {
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import StickyPostsControl from './sticky-posts-control';
-import './editor-preview';
+import TemplatePreviewControl from './template-preview-control';
 import {
 	createContext,
 	useContext,
@@ -272,10 +272,18 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 						{ availablePresets.length > 0 && (
 							<SelectControl
 								label={ __( 'Query Preset', 'hm-query-loop' ) }
-								help={ __(
-									'Apply a predefined query configuration.',
-									'hm-query-loop'
-								) }
+								help={
+									isInheritQuery
+										? __(
+												'Presets only work with the Custom query type.',
+												'hm-query-loop'
+										  )
+										: __(
+												'Apply a predefined query configuration.',
+												'hm-query-loop'
+										  )
+								}
+								disabled={ isInheritQuery }
 								value={ selectedPreset }
 								options={ presetOptions }
 								onChange={ ( value ) =>
@@ -403,6 +411,7 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 							} }
 						/>
 					</PanelBody>
+					<TemplatePreviewControl />
 				</InspectorControls>
 			</>
 		);
