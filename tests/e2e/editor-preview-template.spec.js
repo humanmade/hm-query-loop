@@ -384,6 +384,29 @@ test.describe( 'Editor preview of archive templates', () => {
 		);
 	} );
 
+	test( 'only accepts a known type of thing to preview a template with', async ( {
+		requestUtils,
+	} ) => {
+		const { id } = await create( requestUtils, '/wp/v2/categories', {
+			name: 'Template preview chosen',
+		} );
+		const as = ( previewAs ) =>
+			preview( requestUtils, {
+				template: 'category',
+				preview_as: previewAs,
+				blocks: [ inherited( 4 ) ],
+			} );
+
+		const { context } = await as( { type: 'term', id } );
+		expect( context ).toMatchObject( { type: 'term', id } );
+
+		for ( const invalid of [ { type: 'nope', id }, { id } ] ) {
+			await expect( as( invalid ) ).rejects.toMatchObject( {
+				data: { status: 400 },
+			} );
+		}
+	} );
+
 	test( 'reports nothing for templates it cannot preview', async ( {
 		requestUtils,
 	} ) => {

@@ -158,7 +158,7 @@ namespace HM\QueryLoop\Tests\EditorPreviewTemplate {
 	 * @return array|string|null Query vars, error code, or null.
 	 */
 	function query_vars( string $slug, int $term_id = 0 ) {
-		$resolved = resolve_template( $slug, $term_id );
+		$resolved = resolve_template( $slug, $term_id ? [ 'type' => 'term', 'id' => $term_id ] : null );
 		return $resolved instanceof \WP_Error ? $resolved->code : ( $resolved['query_vars'] ?? null );
 	}
 
@@ -205,10 +205,10 @@ namespace HM\QueryLoop\Tests\EditorPreviewTemplate {
 
 	check(
 		'context: what is shown, and whether it can be changed',
-		resolve_template( 'category', 1 )['context'],
-		[ 'type' => 'term', 'name' => 'News', 'taxonomy' => 'category', 'term_id' => 1, 'can_choose' => true ]
+		resolve_template( 'category', [ 'type' => 'term', 'id' => 1 ] )['context'],
+		[ 'type' => 'term', 'name' => 'News', 'taxonomy' => 'category', 'id' => 1, 'can_choose' => true ]
 	);
-	check( 'context: a specific template cannot be changed', resolve_template( 'category-news', 0 )['context']['can_choose'], false );
+	check( 'context: a specific template cannot be changed', resolve_template( 'category-news' )['context']['can_choose'], false );
 
 	printf( "\n%d checks, %d failures\n", $checks, $failures );
 

@@ -66,20 +66,32 @@ function register_rest_route(): void {
 			'callback'            => __NAMESPACE__ . '\\get_preview',
 			'permission_callback' => __NAMESPACE__ . '\\can_preview',
 			'args'                => [
-				'post_id'  => [
+				'post_id'    => [
 					'description' => __( 'The post whose Query Loops are being previewed. Required unless a template is given.', 'hm-query-loop' ),
 					'type'        => 'integer',
 				],
-				'template' => [
+				'template'   => [
 					'description' => __( 'Slug of the template whose Query Loops are being previewed, instead of a post.', 'hm-query-loop' ),
 					'type'        => 'string',
 				],
-				'term_id'  => [
-					'description' => __( 'The term to preview a template with, if it is used for more than one.', 'hm-query-loop' ),
-					'type'        => 'integer',
-					'default'     => 0,
+				'preview_as' => [
+					'description'          => __( 'What to preview a template with, if it is used for more than one thing.', 'hm-query-loop' ),
+					'type'                 => 'object',
+					'properties'           => [
+						'type' => [
+							'type'     => 'string',
+							'enum'     => [ 'term' ],
+							'required' => true,
+						],
+						'id'   => [
+							'type'     => 'integer',
+							'minimum'  => 1,
+							'required' => true,
+						],
+					],
+					'additionalProperties' => false,
 				],
-				'blocks'   => [
+				'blocks'     => [
 					'description' => __( 'The Query Loop blocks, serialized, in document order.', 'hm-query-loop' ),
 					'type'        => 'array',
 					'items'       => [ 'type' => 'string' ],
@@ -195,7 +207,7 @@ function get_preview( WP_REST_Request $request ) {
  */
 function get_template_preview( WP_REST_Request $request ) {
 	$blocks = (array) $request->get_param( 'blocks' );
-	$archive = resolve_template( $request->get_param( 'template' ), (int) $request->get_param( 'term_id' ) );
+	$archive = resolve_template( $request->get_param( 'template' ), $request->get_param( 'preview_as' ) );
 
 	if ( is_wp_error( $archive ) ) {
 		return $archive;
@@ -255,19 +267,23 @@ function get_template_preview( WP_REST_Request $request ) {
  * One for many (category) is previewed with the chosen term, or else the term
  * with the most posts.
  *
- * @param string $slug    Template slug.
- * @param int    $term_id The chosen term, or 0. Ignored if the template is only for one archive.
+ * @param string     $slug       Template slug.
+ * @param array|null $preview_as The chosen archive's `type` and `id`, as in its context, or null.
+ *                               Ignored if the template is only for one archive.
  * @return array|WP_Error|null {
  *     The archive, null if the template isn't for one that can be previewed, or
  *     an error if the term isn't one the template is used for.
  *
  *     @type array $query_vars The archive's main query.
  *     @type array $context    `type` (term, post_type or home), `name`, and
- *                             `can_choose`, whether another term can be chosen.
- *                             Terms add `taxonomy` and `term_id`.
+ *                             `can_choose`, whether another can be chosen.
+ *                             Terms add `taxonomy` and `id`.
  * }
  */
-function resolve_template( string $slug, int $term_id = 0 ) {
+function resolve_template( string $slug, ?array $preview_as = null ) {
+	// Terms are the only thing that can be chosen so far.
+	$term_id = (int) ( $preview_as['id'] ?? 0 );
+
 	if ( in_array( $slug, [ 'home', 'index', 'front-page' ], true ) ) {
 		return resolve_home( $slug );
 	}
@@ -424,7 +440,7 @@ function get_term_archive( WP_Term $term, bool $can_choose ): array {
 			'type'       => 'term',
 			'name'       => $term->name,
 			'taxonomy'   => $term->taxonomy,
-			'term_id'    => $term->term_id,
+			'id'         => $term->term_id,
 			'can_choose' => $can_choose,
 		],
 	];
