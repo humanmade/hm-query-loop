@@ -122,8 +122,8 @@ const DEFAULT_STATE = {
 	previewed: { target: null, clientIds: [], requests: [] },
 	// The archive a template was last previewed with.
 	context: null,
-	// The term chosen to preview each template with, by template slug.
-	terms: {},
+	// What was chosen to preview each template with, by template slug.
+	previewAs: {},
 	// Loops whose posts may change once the pending preview arrives.
 	updating: {},
 };
@@ -140,10 +140,13 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 					context: action.context,
 					updating: {},
 				};
-			case 'SET_TERM':
+			case 'SET_PREVIEW_AS':
 				return {
 					...state,
-					terms: { ...state.terms, [ action.template ]: action.term },
+					previewAs: {
+						...state.previewAs,
+						[ action.template ]: action.previewAs,
+					},
 				};
 			case 'SET_UPDATING':
 				return { ...state, updating: action.updating };
@@ -181,16 +184,18 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		},
 
 		/**
-		 * Choose the term to preview a template with.
+		 * Choose what to preview a template with.
 		 *
-		 * @param {string} template Template slug.
-		 * @param {number} term     Term ID.
+		 * @param {string} template       Template slug.
+		 * @param {Object} previewAs      What to preview it with.
+		 * @param {string} previewAs.type What it is, as in the context. Only `term` so far.
+		 * @param {number} previewAs.id   Its ID.
 		 * @return {Object} Action.
 		 */
-		setTemplateTerm: ( template, term ) => ( {
-			type: 'SET_TERM',
+		setPreviewAs: ( template, previewAs ) => ( {
+			type: 'SET_PREVIEW_AS',
 			template,
-			term,
+			previewAs,
 		} ),
 
 		/**
@@ -264,14 +269,14 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		},
 
 		/**
-		 * Get the term chosen to preview a template with.
+		 * Get what was chosen to preview a template with.
 		 *
 		 * @param {Object} state    Store state.
 		 * @param {string} template Template slug.
-		 * @return {number|null} Term ID, or null for the endpoint's default.
+		 * @return {Object|null} Its type and ID, or null for the endpoint's default.
 		 */
-		getTemplateTerm( state, template ) {
-			return state.terms[ template ] ?? null;
+		getPreviewAs( state, template ) {
+			return state.previewAs[ template ] ?? null;
 		},
 	},
 } );
@@ -297,8 +302,8 @@ const PreviewSync = () => {
 			: null;
 	}, [] );
 	const template = useSelect( getArchiveTemplate, [] );
-	const termId = useSelect(
-		( select ) => select( store ).getTemplateTerm( template ),
+	const previewAs = useSelect(
+		( select ) => select( store ).getPreviewAs( template ),
 		[ template ]
 	);
 
@@ -343,7 +348,7 @@ const PreviewSync = () => {
 	const requests = useMemo( () => loops.map( serializeLoop ), [ loops ] );
 	const target = JSON.stringify(
 		template
-			? { template, ...( termId ? { term_id: termId } : {} ) }
+			? { template, ...( previewAs ? { preview_as: previewAs } : {} ) }
 			: { post_id: postId }
 	);
 	const key = JSON.stringify( [ target, clientIds, requests ] );

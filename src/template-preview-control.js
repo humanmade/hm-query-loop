@@ -37,7 +37,7 @@ const STORE = 'hm-query-loop/preview';
 function TemplatePreviewControl() {
 	const [ search, setSearch ] = useState( '' );
 	const debouncedSetSearch = useDebounce( setSearch, 300 );
-	const { setTemplateTerm } = useDispatch( STORE );
+	const { setPreviewAs } = useDispatch( STORE );
 
 	const { template, context } = useSelect( ( select ) => {
 		const slug = getArchiveTemplate( select );
@@ -73,9 +73,9 @@ function TemplatePreviewControl() {
 
 	// Always list the current term, or the field would look empty.
 	const options = [
-		{ value: context.term_id, label: decodeEntities( context.name ) },
+		{ value: context.id, label: decodeEntities( context.name ) },
 		...( terms ?? [] )
-			.filter( ( { id } ) => id !== context.term_id )
+			.filter( ( { id } ) => id !== context.id )
 			.map( ( { id, name } ) => ( {
 				value: id,
 				label: decodeEntities( name ),
@@ -93,12 +93,12 @@ function TemplatePreviewControl() {
 					'Previews every query loop in this template as on this archive. This is not saved.',
 					'hm-query-loop'
 				) }
-				value={ context.term_id }
+				value={ context.id }
 				options={ options }
 				allowReset={ false }
 				onFilterValueChange={ debouncedSetSearch }
-				onChange={ ( termId ) =>
-					termId && setTemplateTerm( template, termId )
+				onChange={ ( id ) =>
+					id && setPreviewAs( template, { type: context.type, id } )
 				}
 			/>
 		</PluginDocumentSettingPanel>
