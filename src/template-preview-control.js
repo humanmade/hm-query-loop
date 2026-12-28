@@ -1,40 +1,49 @@
 /**
  * Choose which term an archive template is previewed with.
+ *
+ * Built as its own script because it depends on wp-editor, which core warns
+ * against loading on the widgets screens, where the plugin's main script is
+ * also used. It reaches the preview's store by name, so as not to bundle and
+ * register a second copy.
  */
 
 /**
  * WordPress dependencies
  */
-import { ComboboxControl, PanelBody } from '@wordpress/components';
+import { ComboboxControl } from '@wordpress/components';
 import { useDebounce } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
+import { PluginDocumentSettingPanel } from '@wordpress/editor';
 import { useState } from '@wordpress/element';
 import { decodeEntities } from '@wordpress/html-entities';
 import { __ } from '@wordpress/i18n';
+import { registerPlugin } from '@wordpress/plugins';
 
 /**
  * Internal dependencies
  */
-import { getArchiveTemplate, store } from './editor-preview';
+import { getArchiveTemplate } from './archive-template';
+
+const STORE = 'hm-query-loop/preview';
 
 /**
- * Show a panel to choose the previewed term, for templates used for several.
+ * Show a panel in the template's settings to choose the previewed term, for templates used for several.
  *
  * The choice only affects the preview, until the editor is closed. It isn't
  * saved to the template.
  *
  * @return {Element|null} The panel, if there is a choice to make.
  */
-export default function TemplatePreviewControl() {
+function TemplatePreviewControl() {
 	const [ search, setSearch ] = useState( '' );
 	const debouncedSetSearch = useDebounce( setSearch, 300 );
-	const { setTemplateTerm } = useDispatch( store );
+	const { setTemplateTerm } = useDispatch( STORE );
 
 	const { template, context } = useSelect( ( select ) => {
 		const slug = getArchiveTemplate( select );
 		return {
 			template: slug,
-			context: slug ? select( store ).getContext() : null,
+			context: slug ? select( STORE ).getContext() : null,
 		};
 	}, [] );
 
@@ -74,9 +83,9 @@ export default function TemplatePreviewControl() {
 	];
 
 	return (
-		<PanelBody
+		<PluginDocumentSettingPanel
+			name="hm-query-loop-template-preview"
 			title={ __( 'Template preview', 'hm-query-loop' ) }
-			initialOpen={ false }
 		>
 			<ComboboxControl
 				label={ __( 'Show posts from', 'hm-query-loop' ) }
@@ -92,6 +101,10 @@ export default function TemplatePreviewControl() {
 					termId && setTemplateTerm( template, termId )
 				}
 			/>
-		</PanelBody>
+		</PluginDocumentSettingPanel>
 	);
 }
+
+registerPlugin( 'hm-query-loop-template-preview', {
+	render: TemplatePreviewControl,
+} );

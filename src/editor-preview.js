@@ -34,6 +34,11 @@ import { addFilter } from '@wordpress/hooks';
 import { registerPlugin } from '@wordpress/plugins';
 
 /**
+ * Internal dependencies
+ */
+import { getArchiveTemplate } from './archive-template';
+
+/**
  * How long to wait after the last change before asking for a new preview.
  *
  * @type {number}
@@ -46,17 +51,6 @@ const DEBOUNCE_MS = 500;
  * @type {number}
  */
 const MAX_PER_PAGE = 100;
-
-/**
- * Slugs of the templates that show an archive.
- *
- * The endpoint decides whether it can preview one; this only saves asking
- * about templates it never can, such as search or single.
- *
- * @type {RegExp}
- */
-const ARCHIVE_TEMPLATE =
-	/^(home|index|front-page|(archive|category|tag|taxonomy)(-.+)?)$/;
 
 /**
  * Loop requests, cached by block object.
@@ -283,23 +277,6 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 } );
 
 register( store );
-
-/**
- * Get the slug of the archive template being edited.
- *
- * @param {Function} select Data store selector.
- * @return {string|null} Template slug, or null if something else is being edited.
- */
-export const getArchiveTemplate = ( select ) => {
-	const editor = select( 'core/editor' );
-
-	if ( editor?.getCurrentPostType() !== 'wp_template' ) {
-		return null;
-	}
-
-	const slug = editor.getCurrentPostAttribute( 'slug' );
-	return ARCHIVE_TEMPLATE.test( slug ) ? slug : null;
-};
 
 /**
  * Keep the preview up to date with the post's or template's Query Loops.

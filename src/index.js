@@ -15,7 +15,7 @@ import {
 } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import StickyPostsControl from './sticky-posts-control';
-import TemplatePreviewControl from './template-preview-control';
+import './editor-preview';
 import {
 	createContext,
 	useContext,
@@ -433,7 +433,6 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 							} }
 						/>
 					</PanelBody>
-					<TemplatePreviewControl />
 				</InspectorControls>
 			</>
 		);
