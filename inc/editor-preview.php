@@ -81,7 +81,7 @@ function register_rest_route(): void {
 					'properties'           => [
 						'type'      => [
 							'type'     => 'string',
-							'enum'     => [ 'term', 'author', 'date', 'post_type', 'post' ],
+							'enum'     => [ 'home', 'term', 'author', 'date', 'post_type', 'post' ],
 							'required' => true,
 						],
 						'taxonomy'  => [ 'type' => 'string' ],
@@ -315,7 +315,7 @@ function set_is_home( WP_Query $query ): void {
  * }
  */
 function resolve_template( string $slug, ?array $preview_as = null ) {
-	if ( in_array( $slug, [ 'home', 'index', 'front-page' ], true ) ) {
+	if ( in_array( $slug, [ 'home', 'front-page' ], true ) ) {
 		return resolve_home( $slug );
 	}
 
@@ -414,11 +414,14 @@ function get_template_kinds( string $slug ): array {
 	}
 
 	// The rest are fallbacks, for whatever has no template of its own.
+	$in_rest = __NAMESPACE__ . '\\is_kind_in_rest';
 	switch ( $slug ) {
+		case 'index':
+			return array_merge( [ [ 'type' => 'home' ] ], get_template_kinds( 'archive' ) );
 		case 'archive':
-			return without_own_template( $all_archives, [ 'taxonomy' => 'taxonomy-' ] );
+			return without_own_template( array_filter( $all_archives, $in_rest ), [ 'taxonomy' => 'taxonomy-' ] );
 		case 'taxonomy':
-			return without_own_template( array_diff_key( $terms, array_flip( [ 'category', 'tag' ] ) ) );
+			return without_own_template( array_filter( array_diff_key( $terms, array_flip( [ 'category', 'tag' ] ) ), $in_rest ) );
 		case 'single':
 			return without_own_template( array_diff_key( $posts, [ 'page' => true ] ) );
 		case 'singular':
@@ -426,6 +429,22 @@ function get_template_kinds( string $slug ): array {
 	}
 
 	return [];
+}
+
+/**
+ * Whether the editor can fetch the posts in a kind of archive.
+ *
+ * If it can't, inherited loops keep core's preview, which shows other posts.
+ *
+ * @param array $kind Kind.
+ * @return bool Whether any of the post types it shows are in the REST API.
+ */
+function is_kind_in_rest( array $kind ): bool {
+	$post_types = 'term' === $kind['type']
+		? get_taxonomy( $kind['taxonomy'] )->object_type
+		: [ $kind['post_type'] ?? 'post' ];
+
+	return (bool) array_filter( $post_types, fn ( $post_type ) => ! empty( get_post_type_object( $post_type )->show_in_rest ) );
 }
 
 /**
@@ -462,6 +481,8 @@ function without_own_template( array $kinds, array $fallbacks = [] ): array {
  */
 function get_kind_name( array $kind ): string {
 	switch ( $kind['type'] ) {
+		case 'home':
+			return __( 'Latest posts', 'hm-query-loop' );
 		case 'term':
 			return get_taxonomy( $kind['taxonomy'] )->labels->singular_name;
 		case 'author':
@@ -486,6 +507,8 @@ function resolve_kind( array $kind, array $chosen = [] ): ?array {
 	$id = (int) ( $chosen['id'] ?? 0 );
 
 	switch ( $kind['type'] ) {
+		case 'home':
+			return resolve_home( 'home' );
 		case 'term':
 			return resolve_term( $kind['taxonomy'], $id );
 		case 'author':

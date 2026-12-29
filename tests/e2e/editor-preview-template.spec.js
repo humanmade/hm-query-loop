@@ -624,6 +624,24 @@ test.describe( 'Editor preview of templates', () => {
 			expect( loop ).not.toContain( post.id );
 		}
 
+		// The index template is previewed the same way, unless something else
+		// is chosen.
+		const index = await preview( requestUtils, {
+			template: 'index',
+			blocks,
+		} );
+		expect( index.context.type ).toBe( 'home' );
+		expect( index.context.kinds[ 0 ].preview_as ).toEqual( {
+			type: 'home',
+		} );
+		expect( index.loops[ 0 ] ).not.toContain( post.id );
+		const chosen = await preview( requestUtils, {
+			template: 'index',
+			preview_as: { type: 'term', taxonomy: 'category', id: category },
+			blocks,
+		} );
+		expect( chosen.loops ).toEqual( [ [ post.id ], [ post.id ] ] );
+
 		// Other archives aren't the blog home.
 		const archive = await preview( requestUtils, {
 			template: 'category-preview-not-home',

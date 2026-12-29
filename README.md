@@ -29,7 +29,7 @@ The loops of a template, inherited ones included, are previewed the same way in 
 - **Terms and authors:** the one with the most posts.
 - **Dates:** the latest month with posts.
 - **Single posts and pages:** the latest that doesn't use a custom template. A custom template is previewed with the latest post using it.
-- **Fallbacks**, such as `archive` and `singular`: also a choice of what kind of page to preview, leaving out those with a template of their own.
+- **Fallbacks**, such as `archive` and `singular`: also a choice of what kind of page to preview, leaving out those with a template of their own. Archives of post types that aren't in the REST API are left out too, as the editor can't fetch their posts. `index` is previewed with the latest posts, and offers the same choices as `archive`.
 
 The choice isn't saved. Loops in a post's own content aren't part of its template's preview, so posts they show aren't excluded from the template's loops. Search and 404 templates keep core's preview, and so does an inherited loop showing more than one post type.
 

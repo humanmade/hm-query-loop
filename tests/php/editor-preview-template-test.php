@@ -18,6 +18,7 @@ namespace HM\QueryLoop\EditorPreview {
 		[ 'term_id' => 1, 'slug' => 'news', 'name' => 'News', 'taxonomy' => 'category', 'count' => 2 ],
 		[ 'term_id' => 2, 'slug' => 'sport', 'name' => 'Sport', 'taxonomy' => 'category', 'count' => 9 ],
 		[ 'term_id' => 3, 'slug' => 'featured', 'name' => 'Featured', 'taxonomy' => 'post_tag', 'count' => 1 ],
+		[ 'term_id' => 5, 'slug' => 'vinyl', 'name' => 'Vinyl', 'taxonomy' => 'music', 'count' => 1 ],
 		[ 'term_id' => 4, 'slug' => 'jazz', 'name' => 'Jazz', 'taxonomy' => 'music-genre', 'count' => 1 ],
 	];
 
@@ -45,6 +46,7 @@ namespace HM\QueryLoop\EditorPreview {
 		return (object) [
 			'query_var' => $query_vars[ $taxonomy ] ?? $taxonomy,
 			'labels'    => (object) [ 'singular_name' => $taxonomy ],
+			'object_type' => 'music' === $taxonomy ? [ 'private-api' ] : [ 'post' ],
 		];
 	}
 
@@ -78,9 +80,10 @@ namespace HM\QueryLoop\EditorPreview {
 			'product' => [ 'has_archive' => true ],
 			'hidden'  => [ 'has_archive' => true ],
 			'page'    => [ 'has_archive' => false ],
+			'private-api' => [ 'has_archive' => true ],
 		];
 		return isset( $types[ $name ] )
-			? (object) ( $types[ $name ] + [ 'name' => $name, 'labels' => (object) [ 'name' => ucfirst( $name ), 'singular_name' => $name, 'archives' => "$name archive" ] ] )
+			? (object) ( $types[ $name ] + [ 'show_in_rest' => 'private-api' !== $name, 'name' => $name, 'labels' => (object) [ 'name' => ucfirst( $name ), 'singular_name' => $name, 'archives' => "$name archive" ] ] )
 			: null;
 	}
 
@@ -89,7 +92,7 @@ namespace HM\QueryLoop\EditorPreview {
 	}
 
 	function get_post_types(): array {
-		return [ 'post', 'page', 'attachment', 'product', 'hidden' ];
+		return [ 'post', 'page', 'attachment', 'product', 'hidden', 'private-api' ];
 	}
 
 	const USERS = [
@@ -344,6 +347,14 @@ namespace HM\QueryLoop\Tests\EditorPreviewTemplate {
 	}
 
 	check( 'archive: every kind with something to show', kinds( 'archive' ), [ 'category', 'post_tag', 'music-genre', 'Author', 'Date', 'product archive' ] );
+	check( 'archive-{type}: still previewed if the type is not in the REST API', query_vars( 'archive-private-api' ), [ 'post_type' => 'private-api' ] );
+	check( 'index: the latest posts, then the same as archive', kinds( 'index' ), [ 'Latest posts', ...kinds( 'archive' ) ] );
+	check( 'index: the latest posts by default', query_vars( 'index' ), [] );
+	check( 'index: the chosen kind', query_vars( 'index', [ 'type' => 'author', 'id' => 6 ] ), [ 'author_name' => 'bo' ] );
+	check( 'index: back to the latest posts', query_vars( 'index', [ 'type' => 'home' ] ), [] );
+	$GLOBALS['options'] = [ 'show_on_front' => 'page' ];
+	check( 'index: no posts page', kinds( 'index' ), kinds( 'archive' ) );
+	$GLOBALS['options'] = [ 'show_on_front' => 'posts' ];
 	check( 'archive: not kinds with their own template', kinds( 'archive', [ 'category', 'taxonomy', 'date' ] ), [ 'post_tag', 'Author', 'product archive' ] );
 	check( 'singular: posts and pages', kinds( 'singular' ), [ 'post', 'page' ] );
 	check( 'singular: not what single is used for', kinds( 'singular', [ 'single' ] ), null );
