@@ -22,9 +22,11 @@ Enable this option to automatically exclude posts that have been displayed by pr
 
 For query loops that do not inherit the main query, the exclusion is applied in PHP rather than through `post__not_in`, so that loops on different URLs can share one cached result set. See [Query caching](docs/query-caching.md).
 
-**Editor Preview**: In the post editor, the page's query loops are rendered on the server in order, as on the front end, and each loop previews exactly the posts it would show. Exclusions, presets and pinned posts all appear in the preview. Inherited loops, and loops in the site editor, keep core's preview.
+**Editor Preview**: In the post editor, the page's query loops are rendered on the server in order, as on the front end, and each loop previews exactly the posts it would show. Exclusions, presets and pinned posts all appear in the preview. Inherited loops in a post keep core's preview.
 
-Only the post's own loops are previewed this way. With "Show template" on, loops in the template keep core's preview, and the post's loops preview the same posts whether the template is shown or not.
+The loops of an archive template, inherited ones included, are previewed the same way in the site editor. A template for one archive, such as `category-news`, is previewed with that archive. One used for several, such as `category`, is previewed with the term with the most posts, and **Template preview** in the template's settings chooses another. The choice isn't saved. Search, date, author and single templates keep core's preview, and so does an inherited loop showing more than one post type.
+
+In a post, only the post's own loops are previewed this way. With "Show template" on, loops in the template keep core's preview, and the post's loops preview the same posts whether the template is shown or not.
 
 If a template shows posts outside the post content that the loops should exclude, record them with `add_displayed_post_ids()` on the `hm_query_loop_before_editor_preview` action too, so the preview leaves them out:
 
@@ -126,7 +128,7 @@ See [tests/e2e/README.md](tests/e2e/README.md) for more details on the test setu
 1. Add a Query Loop block to your page or template
 2. In the block settings sidebar, find the "Extra Query Loop Settings" panel
 3. Configure the options as needed:
-   - **Query Preset**: Select a predefined query configuration (only visible when presets are registered)
+   - **Query Preset**: Select a predefined query configuration (only visible when presets are registered, and disabled for loops that inherit the main query, where presets have no effect)
    - **Posts per page (Override)**: Only visible when inheriting query - enter a number to override posts per page, or leave empty to use default
    - **Hide on paginated pages**: Toggle to hide this block on page 2+
    - **Exclude already displayed posts**: Toggle to avoid showing duplicate posts
