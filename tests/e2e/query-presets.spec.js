@@ -45,14 +45,22 @@ test.describe( 'Query Presets', () => {
 			'Inherited: Breaking',
 		] );
 
-		// A chosen preset that stops being supported is still shown.
+		// A chosen preset that stops being supported is kept, but not shown as
+		// chosen.
+		const note = page.getByText(
+			'"Alphabetical by Title" only works with the Custom query type.'
+		);
 		await useCustomQuery( page );
 		await select.selectOption( 'alphabetical_title' );
+		await expect( note ).toBeHidden();
 		await setInherit( page, true );
+		await expect( select ).toHaveValue( '' );
+		await expect( note ).toBeVisible();
+		await expect( select.locator( 'option' ) ).toHaveCount( 3 );
+
+		await useCustomQuery( page );
 		await expect( select ).toHaveValue( 'alphabetical_title' );
-		await expect(
-			page.getByText( 'so it has no effect here' )
-		).toBeVisible();
+		await expect( note ).toBeHidden();
 	} );
 
 	test( 'should disable the preset dropdown on inherited loops if no preset supports them', async ( {

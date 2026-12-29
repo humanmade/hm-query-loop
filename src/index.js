@@ -13,7 +13,7 @@ import {
 	Placeholder,
 	Spinner,
 } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import StickyPostsControl from './sticky-posts-control';
 import './editor-preview';
 import {
@@ -248,44 +248,43 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 		// Get available presets from PHP.
 		const availablePresets = window.hmQueryLoopPresets?.presets || [];
 		const selectedPreset = query.hmPreset || '';
-		const isPresetSupported = ( preset ) =>
-			! isInheritQuery || preset.supportsInherit;
+		const supportedPresets = availablePresets.filter(
+			( preset ) => ! isInheritQuery || preset.supportsInherit
+		);
 
 		// Build preset options for the dropdown.
 		const presetOptions = [
 			{ label: __( '— None —', 'hm-query-loop' ), value: '' },
-			...availablePresets
-				// A chosen preset stays listed when the loop is switched to
-				// inherit, so the control shows what is saved.
-				.filter(
-					( preset ) =>
-						isPresetSupported( preset ) ||
-						preset.name === selectedPreset
-				)
-				.map( ( preset ) => ( {
-					label: preset.label,
-					value: preset.name,
-					disabled: ! isPresetSupported( preset ),
-				} ) ),
+			...supportedPresets.map( ( preset ) => ( {
+				label: preset.label,
+				value: preset.name,
+			} ) ),
 		];
-		const hasSupportedPresets = availablePresets.some( isPresetSupported );
-		const isSelectedUnsupported = availablePresets.some(
+
+		// A preset stays saved when the loop is switched to a query type it
+		// doesn't support, but has no effect, so the control shows none.
+		const unsupportedPreset = availablePresets.find(
 			( preset ) =>
-				preset.name === selectedPreset && ! isPresetSupported( preset )
+				preset.name === selectedPreset &&
+				! supportedPresets.includes( preset )
 		);
 
 		let presetHelp = __(
 			'Apply a predefined query configuration.',
 			'hm-query-loop'
 		);
-		if ( ! hasSupportedPresets ) {
+		if ( unsupportedPreset ) {
+			presetHelp = sprintf(
+				/* translators: %s: Query preset name. */
+				__(
+					'"%s" only works with the Custom query type. It will apply again if you switch back.',
+					'hm-query-loop'
+				),
+				unsupportedPreset.label
+			);
+		} else if ( ! supportedPresets.length ) {
 			presetHelp = __(
 				'Presets only work with the Custom query type.',
-				'hm-query-loop'
-			);
-		} else if ( isSelectedUnsupported ) {
-			presetHelp = __(
-				'This preset only works with the Custom query type, so it has no effect here.',
 				'hm-query-loop'
 			);
 		}
@@ -305,8 +304,10 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 							<SelectControl
 								label={ __( 'Query Preset', 'hm-query-loop' ) }
 								help={ presetHelp }
-								disabled={ ! hasSupportedPresets }
-								value={ selectedPreset }
+								disabled={ ! supportedPresets.length }
+								value={
+									unsupportedPreset ? '' : selectedPreset
+								}
 								options={ presetOptions }
 								onChange={ ( value ) =>
 									setAttributes( {
