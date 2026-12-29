@@ -15,13 +15,12 @@
 
 namespace HM\QueryLoop\EditorPreview;
 
+use HM\QueryLoop\TemplatePreview;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
-
-use function HM\QueryLoop\TemplatePreview\get_template_preview;
 
 /**
  * REST namespace.
@@ -175,14 +174,14 @@ function can_preview( WP_REST_Request $request ): bool {
  * the main query of the request it is rendered in, which here is a REST
  * request).
  *
- * For a template, see get_template_preview().
+ * For a template, see TemplatePreview\get_template_preview().
  *
  * @param WP_REST_Request $request Request.
  * @return WP_REST_Response|WP_Error Response.
  */
 function get_preview( WP_REST_Request $request ) {
 	if ( null !== $request->get_param( 'template' ) ) {
-		return get_template_preview( $request );
+		return TemplatePreview\get_template_preview( $request );
 	}
 
 	if ( null === $request->get_param( 'post_id' ) ) {

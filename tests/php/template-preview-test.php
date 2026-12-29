@@ -230,7 +230,7 @@ namespace {
 
 namespace HM\QueryLoop\Tests\TemplatePreview {
 
-	use function HM\QueryLoop\TemplatePreview\resolve_template;
+	use HM\QueryLoop\TemplatePreview;
 
 	require_once dirname( __DIR__, 2 ) . '/inc/template-preview.php';
 
@@ -272,7 +272,7 @@ namespace HM\QueryLoop\Tests\TemplatePreview {
 	 * @return array|string|null Query vars, error code, or null.
 	 */
 	function query_vars( string $slug, $chosen = null ) {
-		$resolved = resolve_template( $slug, is_int( $chosen ) ? [ 'type' => 'term', 'id' => $chosen ] : $chosen );
+		$resolved = TemplatePreview\resolve_template( $slug, is_int( $chosen ) ? [ 'type' => 'term', 'id' => $chosen ] : $chosen );
 		return $resolved instanceof \WP_Error ? $resolved->code : ( $resolved['query_vars'] ?? null );
 	}
 
@@ -350,7 +350,7 @@ namespace HM\QueryLoop\Tests\TemplatePreview {
 	 */
 	function kinds( string $slug, array $templates = [] ) {
 		$GLOBALS['templates'] = $templates;
-		$context = resolve_template( $slug )['context'];
+		$context = TemplatePreview\resolve_template( $slug )['context'];
 		$GLOBALS['templates'] = [];
 		return isset( $context['kinds'] ) ? array_column( $context['kinds'], 'name' ) : null;
 	}
@@ -379,10 +379,10 @@ namespace HM\QueryLoop\Tests\TemplatePreview {
 
 	check(
 		'context: what is shown, and whether it can be changed',
-		resolve_template( 'category', [ 'type' => 'term', 'id' => 1 ] )['context'],
+		TemplatePreview\resolve_template( 'category', [ 'type' => 'term', 'id' => 1 ] )['context'],
 		[ 'type' => 'term', 'name' => 'News', 'taxonomy' => 'category', 'id' => 1, 'can_choose' => true ]
 	);
-	check( 'context: a specific template cannot be changed', resolve_template( 'category-news' )['context']['can_choose'], false );
+	check( 'context: a specific template cannot be changed', TemplatePreview\resolve_template( 'category-news' )['context']['can_choose'], false );
 
 	printf( "\n%d checks, %d failures\n", $checks, $failures );
 

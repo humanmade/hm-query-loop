@@ -12,6 +12,7 @@
 
 namespace HM\QueryLoop\TemplatePreview;
 
+use HM\QueryLoop\EditorPreview;
 use WP_Error;
 use WP_Post;
 use WP_Query;
@@ -19,9 +20,6 @@ use WP_REST_Request;
 use WP_REST_Response;
 use WP_Term;
 use WP_User;
-
-use function HM\QueryLoop\EditorPreview\preview_loop;
-use function HM\QueryLoop\EditorPreview\strip_post_template_content;
 
 /**
  * Render a template's Query Loops and report the posts each showed.
@@ -751,12 +749,12 @@ function preview_template_loop( string $serialized ): array {
 
 	if ( 'core/query' !== ( $block['blockName'] ?? null ) || empty( $block['attrs']['query']['inherit'] ) ) {
 		return [
-			'posts'      => preview_loop( $serialized ),
+			'posts'      => EditorPreview\preview_loop( $serialized ),
 			'post_types' => null,
 		];
 	}
 
-	render_block( strip_post_template_content( $block ) );
+	render_block( EditorPreview\strip_post_template_content( $block ) );
 
 	// Rendering re-ran the main query with the loop's settings. Read its posts
 	// from there: inherited loops all record the posts they use under one ID,
