@@ -52,6 +52,7 @@ The plugin handles two different query scenarios:
 **For Inherited Queries** (uses main WP_Query):
 - `pre_render_block` - Captures block attributes, checks pagination visibility, re-runs main query with modified args
 - Main query is modified before rendering to apply settings
+- Each inherited loop starts from the main query's original args (`get_original_query_args()`), so one loop's settings don't carry over to the next
 - `render_block` - Returns empty string if block should be hidden on paginated pages
 
 **For Non-Inherited Queries** (custom WP_Query):
