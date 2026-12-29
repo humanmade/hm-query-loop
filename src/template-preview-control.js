@@ -137,7 +137,7 @@ function TemplatePreviewControl() {
 		const slug = getTemplate( select );
 		return {
 			template: slug,
-			context: slug ? select( STORE ).getContext() : null,
+			context: slug ? select( STORE ).getContext( slug ) : null,
 			chosen: slug ? select( STORE ).getPreviewAs( slug ) : null,
 		};
 	}, [] );

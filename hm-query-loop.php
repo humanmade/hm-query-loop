@@ -114,8 +114,9 @@ function enqueue_block_editor_assets() {
 	);
 
 	// Depends on wp-editor, which core warns against loading on the widgets
-	// screens, so only load it where templates can be edited.
-	$screen = get_current_screen();
+	// screens, so only load it where templates can be edited. Sites that load
+	// the block editor on the front end have no current screen.
+	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 	if ( $screen && in_array( $screen->base, [ 'post', 'site-editor' ], true ) ) {
 		$control_asset_file = include HM_QUERY_LOOP_PATH . 'build/template-preview-control.asset.php';
 
@@ -236,6 +237,43 @@ function get_original_paged(): int {
 	}
 
 	return $original_paged;
+}
+
+/**
+ * Get the main query's args as they were before any inherited loop changed them.
+ *
+ * An inherited loop re-runs the main query with its own settings, which replaces
+ * `$wp_query->query`. Starting the next inherited loop from there would give it
+ * those settings too.
+ *
+ * @param WP_Query $query The main query.
+ * @return array Query args.
+ */
+function get_original_query_args( WP_Query $query ): array {
+	global $hm_query_loop_original_query;
+
+	// Something else may have run a new query since the last inherited loop, in
+	// which case that is now the query to inherit.
+	if ( isset( $hm_query_loop_original_query ) && $hm_query_loop_original_query['modified'] === $query->query ) {
+		return $hm_query_loop_original_query['original'];
+	}
+
+	return (array) $query->query;
+}
+
+/**
+ * Remember the main query's args from before an inherited loop changed them.
+ *
+ * @param WP_Query $query    The main query, after running it for the loop.
+ * @param array    $original Its args without the loop's settings.
+ */
+function set_original_query_args( WP_Query $query, array $original ): void {
+	global $hm_query_loop_original_query;
+
+	$hm_query_loop_original_query = [
+		'original' => $original,
+		'modified' => $query->query,
+	];
 }
 
 /**
@@ -393,12 +431,14 @@ function pre_render_block( $pre_render, $parsed_block ) {
 			'paged'     => $original_paged,
 		];
 	} else {
-		$query_args = $wp_query->query;
+		$query_args = get_original_query_args( $wp_query );
 	}
 
+	$original_query_args = $query_args;
 	$query_args = modify_query_from_block_attrs( $query_args, $attrs );
 
 	$wp_query->query( $query_args );
+	set_original_query_args( $wp_query, $original_query_args );
 
 	// ElasticPress and similar plugins use posts_pre_query to return cached results,
 	// ignoring our posts_per_page setting. Manually slice the posts array to enforce the limit.
