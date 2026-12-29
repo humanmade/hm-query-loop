@@ -261,11 +261,15 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		/**
 		 * Get the archive a template was last previewed with.
 		 *
-		 * @param {Object} state Store state.
-		 * @return {Object|null} Archive, as the endpoint describes it.
+		 * @param {Object} state    Store state.
+		 * @param {string} template Template slug.
+		 * @return {Object|null} Archive, as the endpoint describes it, or null if the last preview wasn't of this template.
 		 */
-		getContext( state ) {
-			return state.context;
+		getContext( state, template ) {
+			const { target } = state.previewed;
+			return target && JSON.parse( target ).template === template
+				? state.context
+				: null;
 		},
 
 		/**

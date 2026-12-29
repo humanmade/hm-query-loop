@@ -43,7 +43,7 @@ function TemplatePreviewControl() {
 		const slug = getArchiveTemplate( select );
 		return {
 			template: slug,
-			context: slug ? select( STORE ).getContext() : null,
+			context: slug ? select( STORE ).getContext( slug ) : null,
 		};
 	}, [] );
 

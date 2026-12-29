@@ -384,6 +384,59 @@ test.describe( 'Editor preview of archive templates', () => {
 		);
 	} );
 
+	test( 'hides the preview panel after switching to a template with no loops', async ( {
+		blockEditor,
+		page,
+		requestUtils,
+	} ) => {
+		const panel = page.getByRole( 'button', { name: 'Template preview' } );
+
+		await withTemplate(
+			requestUtils,
+			'tag',
+			'<!-- wp:paragraph --><p>No loops here</p><!-- /wp:paragraph -->',
+			() =>
+				withTemplate(
+					requestUtils,
+					'category',
+					inherited( 4 ),
+					async () => {
+						await blockEditor.visitSiteEditor( 'category' );
+						await blockEditor.openSettingsSidebar();
+						await page
+							.getByRole( 'tab', {
+								name: 'Template',
+								exact: true,
+							} )
+							.click();
+						await expect( panel ).toBeVisible( { timeout: 20000 } );
+
+						// Without reloading, as the preview store is kept.
+						await page.evaluate( () => {
+							const url = new URL( window.location.href );
+							url.searchParams.set(
+								'p',
+								url.searchParams
+									.get( 'p' )
+									.replace( /category$/, 'tag' )
+							);
+							window.history.pushState( {}, '', url );
+							window.dispatchEvent(
+								new window.PopStateEvent( 'popstate' )
+							);
+						} );
+						await page.waitForFunction(
+							() =>
+								window.wp.data
+									.select( 'core/editor' )
+									.getCurrentPostAttribute( 'slug' ) === 'tag'
+						);
+						await expect( panel ).toBeHidden();
+					}
+				)
+		);
+	} );
+
 	test( 'only accepts a known type of thing to preview a template with', async ( {
 		requestUtils,
 	} ) => {
@@ -405,6 +458,42 @@ test.describe( 'Editor preview of archive templates', () => {
 				data: { status: 400 },
 			} );
 		}
+	} );
+
+	test( 'runs the main query of the home template as the blog home', async ( {
+		requestUtils,
+	} ) => {
+		// The fixture leaves this category out of the main query if is_home().
+		const { id: category } = await create(
+			requestUtils,
+			'/wp/v2/categories',
+			{ name: 'Preview not home', slug: 'preview-not-home' }
+		);
+		const post = await create( requestUtils, '/wp/v2/posts', {
+			title: 'Post 3 not on the home',
+			status: 'publish',
+			date: '2002-03-01T00:00:00',
+			categories: [ category ],
+		} );
+
+		// Enough to reach every post. Twice, as each loop re-runs the query.
+		const blocks = [ inherited( 100 ), inherited( 100 ) ];
+		const home = await preview( requestUtils, {
+			template: 'home',
+			blocks,
+		} );
+		expect( home.context.type ).toBe( 'home' );
+		for ( const loop of home.loops ) {
+			expect( loop.length ).toBeGreaterThan( 0 );
+			expect( loop ).not.toContain( post.id );
+		}
+
+		// Other archives aren't the blog home.
+		const archive = await preview( requestUtils, {
+			template: 'category-preview-not-home',
+			blocks,
+		} );
+		expect( archive.loops ).toEqual( [ [ post.id ], [ post.id ] ] );
 	} );
 
 	test( 'reports nothing for templates it cannot preview', async ( {
