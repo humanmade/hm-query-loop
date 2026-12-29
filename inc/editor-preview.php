@@ -75,7 +75,7 @@ function register_rest_route(): void {
 					'type'        => 'string',
 				],
 				'preview_as' => [
-					'description'          => __( 'What to preview a template with, if it is used for more than one thing.', 'hm-query-loop' ),
+					'description'          => __( 'The context in which to preview a template, if it is used for more than one purpose.', 'hm-query-loop' ),
 					'type'                 => 'object',
 					'properties'           => [
 						'type' => [
@@ -106,8 +106,8 @@ function register_rest_route(): void {
 /**
  * Check the current user may preview the Query Loops.
  *
- * Previewing runs whichever queries it is sent, so it needs the permission
- * that saving them would: editing the post, or editing templates.
+ * Previewing requires the user have the same permissions as if they were editing
+ * the post or template. The queries themselves run as a logged-out visitor.
  *
  * @param WP_REST_Request $request Request.
  * @return bool Whether the user can edit the post or template.

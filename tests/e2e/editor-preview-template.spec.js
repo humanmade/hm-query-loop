@@ -384,6 +384,59 @@ test.describe( 'Editor preview of archive templates', () => {
 		);
 	} );
 
+	test( 'hides the preview panel after switching to a template with no loops', async ( {
+		blockEditor,
+		page,
+		requestUtils,
+	} ) => {
+		const panel = page.getByRole( 'button', { name: 'Template preview' } );
+
+		await withTemplate(
+			requestUtils,
+			'tag',
+			'<!-- wp:paragraph --><p>No loops here</p><!-- /wp:paragraph -->',
+			() =>
+				withTemplate(
+					requestUtils,
+					'category',
+					inherited( 4 ),
+					async () => {
+						await blockEditor.visitSiteEditor( 'category' );
+						await blockEditor.openSettingsSidebar();
+						await page
+							.getByRole( 'tab', {
+								name: 'Template',
+								exact: true,
+							} )
+							.click();
+						await expect( panel ).toBeVisible( { timeout: 20000 } );
+
+						// Without reloading, as the preview store is kept.
+						await page.evaluate( () => {
+							const url = new URL( window.location.href );
+							url.searchParams.set(
+								'p',
+								url.searchParams
+									.get( 'p' )
+									.replace( /category$/, 'tag' )
+							);
+							window.history.pushState( {}, '', url );
+							window.dispatchEvent(
+								new window.PopStateEvent( 'popstate' )
+							);
+						} );
+						await page.waitForFunction(
+							() =>
+								window.wp.data
+									.select( 'core/editor' )
+									.getCurrentPostAttribute( 'slug' ) === 'tag'
+						);
+						await expect( panel ).toBeHidden();
+					}
+				)
+		);
+	} );
+
 	test( 'only accepts a known type of thing to preview a template with', async ( {
 		requestUtils,
 	} ) => {
