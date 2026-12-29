@@ -10,7 +10,7 @@
  * @package HM\QueryLoop
  */
 
-namespace HM\QueryLoop\EditorPreview {
+namespace HM\QueryLoop\TemplatePreview {
 
 	// Unqualified calls in the file under test find these before WordPress's.
 
@@ -224,11 +224,11 @@ namespace {
 	}
 }
 
-namespace HM\QueryLoop\Tests\EditorPreviewTemplate {
+namespace HM\QueryLoop\Tests\TemplatePreview {
 
-	use function HM\QueryLoop\EditorPreview\resolve_template;
+	use function HM\QueryLoop\TemplatePreview\resolve_template;
 
-	require_once dirname( __DIR__, 2 ) . '/inc/editor-preview.php';
+	require_once dirname( __DIR__, 2 ) . '/inc/template-preview.php';
 
 	$failures = 0;
 	$checks   = 0;
