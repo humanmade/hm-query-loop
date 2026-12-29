@@ -4,7 +4,48 @@
  */
 const { test, expect } = require( './fixtures' );
 
+/**
+ * Switch the selected Query Loop to the Custom query type, as presets don't
+ * apply to loops that inherit the main query.
+ *
+ * @param {import('@playwright/test').Page} page Page.
+ */
+const useCustomQuery = ( page ) =>
+	page.evaluate( () => {
+		const { getSelectedBlock } =
+			window.wp.data.select( 'core/block-editor' );
+		const { clientId, attributes } = getSelectedBlock();
+		window.wp.data
+			.dispatch( 'core/block-editor' )
+			.updateBlockAttributes( clientId, {
+				query: {
+					...attributes.query,
+					postType: 'post',
+					inherit: false,
+				},
+			} );
+	} );
+
 test.describe( 'Query Presets', () => {
+	test( 'should disable the preset dropdown on inherited loops', async ( {
+		page,
+		blockEditor,
+	} ) => {
+		await blockEditor.visitSiteEditor( 'index', 'twentytwentyfive' );
+		await blockEditor.selectBlock.byName( 'core/query' );
+		await blockEditor.openSettingsSidebar();
+		await blockEditor.queryBlock.openSettingsPanel();
+
+		const select = page.getByRole( 'combobox', { name: 'Query Preset' } );
+		await expect( select ).toBeDisabled();
+		await expect(
+			page.getByText( 'Presets only work with the Custom query type.' )
+		).toBeVisible();
+
+		await useCustomQuery( page );
+		await expect( select ).toBeEnabled();
+	} );
+
 	test( 'should show query preset dropdown when presets are registered', async ( {
 		page,
 		blockEditor,
@@ -78,6 +119,8 @@ test.describe( 'Query Presets', () => {
 		// Expand Extra Query Loop Settings
 		await blockEditor.queryBlock.openSettingsPanel();
 
+		await useCustomQuery( page );
+
 		// Select the "Alphabetical by Title" preset
 		const selectElement = page.getByRole( 'combobox', {
 			name: 'Query Preset',
@@ -131,6 +174,8 @@ test.describe( 'Query Presets', () => {
 
 		// Expand Extra Query Loop Settings
 		await blockEditor.queryBlock.openSettingsPanel();
+
+		await useCustomQuery( page );
 
 		// Select the "Alphabetical by Title (Z-A)" preset
 		const selectElement = page.getByRole( 'combobox', {

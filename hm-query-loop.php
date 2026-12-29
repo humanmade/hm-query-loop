@@ -113,6 +113,24 @@ function enqueue_block_editor_assets() {
 		]
 	);
 
+	// Depends on wp-editor, which core warns against loading on the widgets
+	// screens, so only load it where templates can be edited. Sites that load
+	// the block editor on the front end have no current screen.
+	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+	if ( $screen && in_array( $screen->base, [ 'post', 'site-editor' ], true ) ) {
+		$control_asset_file = include HM_QUERY_LOOP_PATH . 'build/template-preview-control.asset.php';
+
+		wp_enqueue_script(
+			'hm-query-loop-template-preview',
+			HM_QUERY_LOOP_URL . 'build/template-preview-control.js',
+			array_merge( $control_asset_file['dependencies'], [ 'hm-query-loop-editor' ] ),
+			$control_asset_file['version'],
+			[
+				'in_footer' => false,
+			]
+		);
+	}
+
 	wp_enqueue_style(
 		'hm-query-loop-editor',
 		HM_QUERY_LOOP_URL . 'build/index.css',
