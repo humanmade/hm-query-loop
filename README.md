@@ -24,7 +24,15 @@ For query loops that do not inherit the main query, the exclusion is applied in 
 
 **Editor Preview**: In the post editor, the page's query loops are rendered on the server in order, as on the front end, and each loop previews exactly the posts it would show. Exclusions, presets and pinned posts all appear in the preview. Inherited loops in a post keep core's preview.
 
-The loops of an archive template, inherited ones included, are previewed the same way in the site editor. A template for one archive, such as `category-news`, is previewed with that archive. One used for several, such as `category`, is previewed with the term with the most posts, and **Template preview** in the template's settings chooses another. The choice isn't saved. Search, date, author and single templates keep core's preview, and so does an inherited loop showing more than one post type.
+The loops of a template, inherited ones included, are previewed the same way in the site editor. A template for one thing, such as `category-news`, is previewed with that. One used for several is previewed with a default, and **Template preview** in the template's settings chooses another:
+
+- **Terms and authors:** the one with the most posts.
+- **Dates:** the latest month with posts.
+- **Single posts and pages:** the latest that doesn't use a custom template. A custom template is previewed with the latest post using it.
+- **Search results:** everything a search can find, or the results for a search term you enter.
+- **Fallbacks**, such as `archive` and `singular`: also a choice of what kind of page to preview, leaving out those with a template of their own. Archives of post types that aren't in the REST API are left out too, as the editor can't fetch their posts. `index` is previewed with the latest posts, and offers the same choices as `archive`.
+
+The choice isn't saved. Loops in a post's own content aren't part of its template's preview, so posts they show aren't excluded from the template's loops. The 404 template keeps core's preview. Posts of types that aren't in the REST API are left out of an inherited loop's preview, or if it shows no others, it keeps core's preview.
 
 In a post, only the post's own loops are previewed this way. With "Show template" on, loops in the template keep core's preview, and the post's loops preview the same posts whether the template is shown or not.
 

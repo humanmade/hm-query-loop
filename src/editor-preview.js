@@ -8,8 +8,8 @@
  * end does and returns the posts each one showed. Each Post Template then
  * fetches exactly those posts.
  *
- * The same goes for the Query Loops of an archive template, which the endpoint
- * previews with an archive the template is used for.
+ * The same goes for the Query Loops of a template, which the endpoint previews
+ * with something the template is used for, such as a term or a post.
  *
  * Until a loop has a result, its Post Template previews as core would have.
  * While a change is on its way to the preview, the loops it may affect are
@@ -36,7 +36,7 @@ import { registerPlugin } from '@wordpress/plugins';
 /**
  * Internal dependencies
  */
-import { getArchiveTemplate } from './archive-template';
+import { getTemplate } from './template';
 
 /**
  * How long to wait after the last change before asking for a new preview.
@@ -115,12 +115,12 @@ const serializeLoop = ( block ) => {
 const DEFAULT_STATE = {
 	// Posts per loop client ID, from the last preview.
 	posts: {},
-	// The type of those posts, for a template's inherited loops.
+	// The types of those posts, for a template's inherited loops.
 	postTypes: {},
 	// What the last preview was for: a post or template, its loops, and their
 	// requests, in order.
 	previewed: { target: null, clientIds: [], requests: [] },
-	// The archive a template was last previewed with.
+	// What a template was last previewed with.
 	context: null,
 	// What was chosen to preview each template with, by template slug.
 	previewAs: {},
@@ -188,8 +188,7 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		 *
 		 * @param {string} template       Template slug.
 		 * @param {Object} previewAs      What to preview it with.
-		 * @param {string} previewAs.type What it is, as in the context. Only `term` so far.
-		 * @param {number} previewAs.id   Its ID.
+		 * @param {string} previewAs.type What it is, as in the context. The rest depends on it.
 		 * @return {Object} Action.
 		 */
 		setPreviewAs: ( template, previewAs ) => ( {
@@ -248,22 +247,22 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		},
 
 		/**
-		 * Get the type of the posts in an inherited loop's preview.
+		 * Get the types of the posts in an inherited loop's preview.
 		 *
 		 * @param {Object} state    Store state.
 		 * @param {string} clientId Query Loop client ID.
-		 * @return {string|null} Post type, or null if the loop isn't inherited or has no preview.
+		 * @return {string[]|null} Post types, or null if the loop isn't inherited or has no preview.
 		 */
-		getLoopPostType( state, clientId ) {
+		getLoopPostTypes( state, clientId ) {
 			return state.postTypes[ clientId ] ?? null;
 		},
 
 		/**
-		 * Get the archive a template was last previewed with.
+		 * Get what a template was last previewed with.
 		 *
 		 * @param {Object} state    Store state.
 		 * @param {string} template Template slug.
-		 * @return {Object|null} Archive, as the endpoint describes it, or null if the last preview wasn't of this template.
+		 * @return {Object|null} An archive or post, as the endpoint describes it, or null if the last preview wasn't of this template.
 		 */
 		getContext( state, template ) {
 			const { target } = state.previewed;
@@ -277,7 +276,7 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		 *
 		 * @param {Object} state    Store state.
 		 * @param {string} template Template slug.
-		 * @return {Object|null} Its type and ID, or null for the endpoint's default.
+		 * @return {Object|null} What was chosen, or null for the endpoint's default.
 		 */
 		getPreviewAs( state, template ) {
 			return state.previewAs[ template ] ?? null;
@@ -305,7 +304,7 @@ const PreviewSync = () => {
 			? id
 			: null;
 	}, [] );
-	const template = useSelect( getArchiveTemplate, [] );
+	const template = useSelect( getTemplate, [] );
 	const previewAs = useSelect(
 		( select ) => select( store ).getPreviewAs( template ),
 		[ template ]
@@ -318,10 +317,10 @@ const PreviewSync = () => {
 		// With "Show template" on, the template's blocks are in the editor
 		// too. Only the post's own loops are previewed, so the preview is the
 		// same either way; sites record what a template shows with the
-		// hm_query_loop_before_editor_preview action. An archive template
-		// being edited itself has all of its loops previewed.
+		// hm_query_loop_before_editor_preview action. A template being
+		// edited itself has all of its loops previewed.
 		const showsTemplate =
-			! getArchiveTemplate( select ) &&
+			! getTemplate( select ) &&
 			getBlocksByName( 'core/post-content' ).length > 0;
 
 		return (
@@ -458,7 +457,7 @@ const withLoopPreview = createHigherOrderComponent( ( BlockEdit ) => {
 function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 	const { clientId, context } = props;
 
-	const { posts, postType } = useSelect(
+	const { posts, postTypes } = useSelect(
 		( select ) => {
 			const parents = select(
 				'core/block-editor'
@@ -466,12 +465,12 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 
 			// Only top-level loops are previewed.
 			if ( parents.length !== 1 ) {
-				return { posts: null, postType: null };
+				return { posts: null, postTypes: null };
 			}
-			const { getLoopPosts, getLoopPostType } = select( store );
+			const { getLoopPosts, getLoopPostTypes } = select( store );
 			return {
 				posts: getLoopPosts( parents[ 0 ] ),
-				postType: getLoopPostType( parents[ 0 ] ),
+				postTypes: getLoopPostTypes( parents[ 0 ] ),
 			};
 		},
 		[ clientId ]
@@ -480,9 +479,9 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 	const postsKey = posts?.join( ',' );
 
 	const previewContext = useMemo( () => {
-		// An inherited loop's preview has a post type. Without one, its last
+		// An inherited loop's preview has post types. Without them, its last
 		// result is from before it was switched to inherit, so out of date.
-		if ( ! posts || ( context.query?.inherit && ! postType ) ) {
+		if ( ! posts || ( context.query?.inherit && ! postTypes ) ) {
 			return context;
 		}
 
@@ -494,17 +493,22 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 		return {
 			...context,
 			query: {
-				postType: postType ?? context.query?.postType,
+				postType: postTypes?.[ 0 ] ?? context.query?.postType,
 				perPage: Math.max( include.length, 1 ),
 				offset: 0,
 				order: 'asc',
 				orderBy: 'include',
 				// An empty include would fetch every post.
 				include: include.length ? include : [ 0 ],
+				// Core fetches from the first type's route. The plugin has it
+				// return the other types' posts too.
+				...( postTypes?.length > 1
+					? { hm_preview_post_types: postTypes }
+					: {} ),
 			},
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ context, postsKey, postType ] );
+	}, [ context, postsKey, postTypes?.join( ',' ) ] );
 
 	return <BlockEdit { ...props } context={ previewContext } />;
 }

@@ -35,6 +35,7 @@ require_once HM_QUERY_LOOP_PATH . 'inc/deferred-exclusions.php';
 
 // Load the editor preview of each loop's posts.
 require_once HM_QUERY_LOOP_PATH . 'inc/editor-preview.php';
+require_once HM_QUERY_LOOP_PATH . 'inc/template-preview.php';
 
 /**
  * Initialize the plugin.
