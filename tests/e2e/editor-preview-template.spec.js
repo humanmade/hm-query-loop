@@ -407,6 +407,42 @@ test.describe( 'Editor preview of archive templates', () => {
 		}
 	} );
 
+	test( 'runs the main query of the home template as the blog home', async ( {
+		requestUtils,
+	} ) => {
+		// The fixture leaves this category out of the main query if is_home().
+		const { id: category } = await create(
+			requestUtils,
+			'/wp/v2/categories',
+			{ name: 'Preview not home', slug: 'preview-not-home' }
+		);
+		const post = await create( requestUtils, '/wp/v2/posts', {
+			title: 'Post 3 not on the home',
+			status: 'publish',
+			date: '2002-03-01T00:00:00',
+			categories: [ category ],
+		} );
+
+		// Enough to reach every post. Twice, as each loop re-runs the query.
+		const blocks = [ inherited( 100 ), inherited( 100 ) ];
+		const home = await preview( requestUtils, {
+			template: 'home',
+			blocks,
+		} );
+		expect( home.context.type ).toBe( 'home' );
+		for ( const loop of home.loops ) {
+			expect( loop.length ).toBeGreaterThan( 0 );
+			expect( loop ).not.toContain( post.id );
+		}
+
+		// Other archives aren't the blog home.
+		const archive = await preview( requestUtils, {
+			template: 'category-preview-not-home',
+			blocks,
+		} );
+		expect( archive.loops ).toEqual( [ [ post.id ], [ post.id ] ] );
+	} );
+
 	test( 'reports nothing for templates it cannot preview', async ( {
 		requestUtils,
 	} ) => {
