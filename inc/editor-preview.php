@@ -51,6 +51,42 @@ const MAX_LOOPS = 50;
  */
 function init(): void {
 	add_action( 'rest_api_init', __NAMESPACE__ . '\\register_rest_route' );
+	add_action( 'rest_api_init', __NAMESPACE__ . '\\add_post_types_filters' );
+}
+
+/**
+ * Let the editor fetch a previewed loop's posts together, whatever their types.
+ */
+function add_post_types_filters(): void {
+	foreach ( get_post_types( [ 'show_in_rest' => true ] ) as $post_type ) {
+		add_filter( "rest_{$post_type}_query", __NAMESPACE__ . '\\filter_rest_post_types', 10, 2 );
+	}
+}
+
+/**
+ * Include other post types in a REST request for specific posts.
+ *
+ * Search results and some archives mix post types, but core's Post Template
+ * fetches from the route of one. It does show each post by its own type, and
+ * core's controller checks each may be read or edited by its own type too.
+ *
+ * @param array           $args    Query args.
+ * @param WP_REST_Request $request Request.
+ * @return array Query args.
+ */
+function filter_rest_post_types( array $args, WP_REST_Request $request ): array {
+	$post_types = $request->get_param( 'hm_preview_post_types' );
+
+	if ( ! is_array( $post_types ) || empty( $args['post__in'] ) ) {
+		return $args;
+	}
+
+	$post_types = array_intersect( get_post_types( [ 'show_in_rest' => true ] ), $post_types );
+	if ( $post_types ) {
+		$args['post_type'] = array_values( $post_types );
+	}
+
+	return $args;
 }
 
 /**
@@ -79,7 +115,7 @@ function register_rest_route(): void {
 					'properties'           => [
 						'type'      => [
 							'type'     => 'string',
-							'enum'     => [ 'home', 'term', 'author', 'date', 'post_type', 'post' ],
+							'enum'     => [ 'home', 'term', 'author', 'date', 'post_type', 'post', 'search' ],
 							'required' => true,
 						],
 						'taxonomy'  => [ 'type' => 'string' ],
@@ -92,6 +128,7 @@ function register_rest_route(): void {
 							'type'    => 'string',
 							'pattern' => '^[0-9]{4}-(0[1-9]|1[0-2])$',
 						],
+						'search'    => [ 'type' => 'string' ],
 					],
 					'additionalProperties' => false,
 				],

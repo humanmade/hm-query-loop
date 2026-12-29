@@ -153,6 +153,10 @@ namespace HM\QueryLoop\TemplatePreview {
 		return array_map( fn ( $slug ) => (object) [ 'slug' => $slug ], array_intersect( $query['slug__in'], $GLOBALS['templates'] ) );
 	}
 
+	function wp_slash( string $value ): string {
+		return addslashes( $value );
+	}
+
 	function wp_list_pluck( array $items, string $field ): array {
 		return array_map( fn ( $item ) => $item->$field, array_values( $items ) );
 	}
@@ -296,6 +300,11 @@ namespace HM\QueryLoop\Tests\TemplatePreview {
 	check( 'taxonomy: chosen term', query_vars( 'taxonomy', 4 ), [ 'taxonomy' => 'music-genre', 'term' => 'jazz' ] );
 	check( 'taxonomy: not viewable', query_vars( 'taxonomy-secret' ), null );
 
+	check( 'search: everything by default', query_vars( 'search' ), [ 's' => '' ] );
+	check( 'search: the chosen term, slashed', query_vars( 'search', [ 'type' => 'search', 'search' => "it's" ] ), [ 's' => "it\\'s" ] );
+	check( 'search: not something else', query_vars( 'search', 1 ), 'rest_invalid_preview_as' );
+	check( 'archive: not used for searches', query_vars( 'archive', [ 'type' => 'search', 'search' => 'a' ] ), 'rest_invalid_preview_as' );
+
 	check( 'archive-{post_type}', query_vars( 'archive-product' ), [ 'post_type' => 'product' ] );
 	check( 'archive-{post_type}: no archive', query_vars( 'archive-post' ), null );
 	check( 'archive-{post_type}: not viewable', query_vars( 'archive-hidden' ), null );
@@ -364,7 +373,7 @@ namespace HM\QueryLoop\Tests\TemplatePreview {
 	check( 'archive: an ID, without its taxonomy', query_vars( 'archive', 3 ), [ 'tag' => 'featured' ] );
 	check( 'archive: keys in any order', query_vars( 'archive', [ 'taxonomy' => 'category', 'id' => 1, 'type' => 'term' ] ), [ 'category_name' => 'news' ] );
 
-	foreach ( [ 'search', '404', 'single-gone', 'single-post-gone', 'page-gone', 'author-gone', 'single-hidden', 'my-template', '' ] as $slug ) {
+	foreach ( [ '404', 'single-gone', 'single-post-gone', 'page-gone', 'author-gone', 'single-hidden', 'my-template', '' ] as $slug ) {
 		check( "not previewed: '$slug'", query_vars( $slug ), null );
 	}
 

@@ -10,7 +10,7 @@
  *
  * @type {RegExp}
  */
-const NOT_PREVIEWED = /^(search|404|attachment)$/;
+const NOT_PREVIEWED = /^(404|attachment)$/;
 
 /**
  * Get the slug of the template being edited.

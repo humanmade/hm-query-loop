@@ -10,7 +10,12 @@
 /**
  * WordPress dependencies
  */
-import { ComboboxControl, Flex, SelectControl } from '@wordpress/components';
+import {
+	ComboboxControl,
+	Flex,
+	SelectControl,
+	TextControl,
+} from '@wordpress/components';
 import { useDebounce } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { PluginDocumentSettingPanel } from '@wordpress/editor';
@@ -123,6 +128,34 @@ function ItemControl( { context, onChange } ) {
 }
 
 /**
+ * Choose the search term to preview search results with.
+ *
+ * @param {Object}   props          Props.
+ * @param {Object}   props.context  What is previewed.
+ * @param {Function} props.onChange Called with what to preview instead.
+ * @return {Element} Control.
+ */
+function SearchTermControl( { context, onChange } ) {
+	const [ value, setValue ] = useState( context.search );
+	const debouncedOnChange = useDebounce( onChange, 300 );
+
+	return (
+		<TextControl
+			label={ __( 'Search term', 'hm-query-loop' ) }
+			help={ __(
+				'Leave empty to preview everything a search can find.',
+				'hm-query-loop'
+			) }
+			value={ value }
+			onChange={ ( search ) => {
+				setValue( search );
+				debouncedOnChange( { type: 'search', search: search.trim() } );
+			} }
+		/>
+	);
+}
+
+/**
  * Show a panel in the template's settings to choose what to preview it with, if it is used for several things.
  *
  * The choice only affects the preview, until the editor is closed. It isn't
@@ -157,6 +190,8 @@ function TemplatePreviewControl() {
 	const currentKind = findKind( chosen ?? context );
 	const isPreviewed = currentKind === findKind( context );
 	const onChange = ( previewAs ) => setPreviewAs( template, previewAs );
+	const ChoiceControl =
+		context.type === 'search' ? SearchTermControl : ItemControl;
 
 	return (
 		<PluginDocumentSettingPanel
@@ -176,7 +211,7 @@ function TemplatePreviewControl() {
 					/>
 				) }
 				{ context.can_choose && isPreviewed && (
-					<ItemControl
+					<ChoiceControl
 						// Start a new search for each kind.
 						key={ currentKind }
 						context={ context }

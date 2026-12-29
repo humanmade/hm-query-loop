@@ -27,7 +27,7 @@ use function HM\QueryLoop\EditorPreview\strip_post_template_content;
  * Render a template's Query Loops and report the posts each showed.
  *
  * As well as `loops`, the response has:
- * - `post_types`: for each inherited loop, the type of its posts, which the
+ * - `post_types`: for each inherited loop, the types of its posts, which the
  *   block itself doesn't say; null for other loops.
  * - `context`: what the template was previewed with (see resolve_template()), or null
  *   if the template isn't one that can be, when every loop is null too.
@@ -94,7 +94,7 @@ function get_template_preview( WP_REST_Request $request ) {
 
 	return rest_ensure_response( [
 		'loops'      => array_column( $loops, 'posts' ),
-		'post_types' => array_column( $loops, 'post_type' ),
+		'post_types' => array_column( $loops, 'post_types' ),
 		'context'    => $archive['context'],
 	] );
 }
@@ -123,18 +123,18 @@ function set_is_home( WP_Query $query ): void {
  *
  * @param string     $slug       Template slug.
  * @param array|null $preview_as What was chosen, or null: a kind the template is used for (see
- *                               get_template_kinds()), and optionally its `id` or `date`.
+ *                               get_template_kinds()), and optionally its `id`, `date` or `search`.
  *                               Ignored if the template is only for one thing.
  * @return array|WP_Error|null {
  *     What to preview, null if the template isn't one that can be previewed, or
  *     an error if the template isn't used for what was chosen.
  *
  *     @type array $query_vars The main query.
- *     @type array $context    `type` (term, author, date, post_type, post or home), `name`, and
+ *     @type array $context    `type` (term, author, date, post_type, post, search or home), `name`, and
  *                             `can_choose`, whether another of the same kind can be chosen.
  *                             Terms add `taxonomy` and `id`; authors `id`; posts `post_type` and
  *                             `id`; post type archives `post_type`; dates `date` and `dates`, the
- *                             months to choose from. A template for more than one kind of thing
+ *                             months to choose from; searches `search`. A template for more than one kind of thing
  *                             adds `kinds`, each a `name` and the `preview_as` that chooses it.
  * }
  */
@@ -200,6 +200,10 @@ function resolve_choice( array $kinds, array $preview_as ) {
  *                 not one that can be previewed.
  */
 function get_template_kinds( string $slug ): array {
+	if ( 'search' === $slug ) {
+		return [ [ 'type' => 'search' ] ];
+	}
+
 	$taxonomies = array_diff( get_viewable_taxonomies(), [ 'post_format' ] );
 	$post_types = get_viewable_post_types();
 
@@ -313,6 +317,8 @@ function get_kind_name( array $kind ): string {
 			return __( 'Author', 'hm-query-loop' );
 		case 'date':
 			return __( 'Date', 'hm-query-loop' );
+		case 'search':
+			return __( 'Search results', 'hm-query-loop' );
 		case 'post_type':
 			return get_post_type_object( $kind['post_type'] )->labels->archives;
 		default:
@@ -324,7 +330,7 @@ function get_kind_name( array $kind ): string {
  * Get what to preview for a kind of thing.
  *
  * @param array $kind   Kind.
- * @param array $chosen The `id` or `date` chosen, if any.
+ * @param array $chosen The `id`, `date` or `search` chosen, if any.
  * @return array|null As resolve_template(), or null if there is none, or what was chosen isn't one.
  */
 function resolve_kind( array $kind, array $chosen = [] ): ?array {
@@ -339,6 +345,8 @@ function resolve_kind( array $kind, array $chosen = [] ): ?array {
 			return resolve_author( $id );
 		case 'date':
 			return resolve_date( $chosen['date'] ?? '' );
+		case 'search':
+			return resolve_search( $chosen['search'] ?? '' );
 		case 'post_type':
 			return resolve_post_type( $kind['post_type'] );
 		default:
@@ -616,6 +624,25 @@ function resolve_date( string $date ): ?array {
 }
 
 /**
+ * Get what to preview search results with.
+ *
+ * @param string $search Search term. An empty one finds everything, as at `/?s=`.
+ * @return array As resolve_template().
+ */
+function resolve_search( string $search ): array {
+	return [
+		// Slashed, as WP_Query expects of a term from the URL.
+		'query_vars' => [ 's' => wp_slash( $search ) ],
+		'context'    => [
+			'type'       => 'search',
+			'name'       => get_kind_name( [ 'type' => 'search' ] ),
+			'search'     => $search,
+			'can_choose' => true,
+		],
+	];
+}
+
+/**
  * Get the months with published posts.
  *
  * Cached until a post changes, as wp_get_archives() does.
@@ -724,8 +751,8 @@ function preview_template_loop( string $serialized ): array {
 
 	if ( 'core/query' !== ( $block['blockName'] ?? null ) || empty( $block['attrs']['query']['inherit'] ) ) {
 		return [
-			'posts'     => preview_loop( $serialized ),
-			'post_type' => null,
+			'posts'      => preview_loop( $serialized ),
+			'post_types' => null,
 		];
 	}
 
@@ -735,19 +762,19 @@ function preview_template_loop( string $serialized ): array {
 	// from there: inherited loops all record the posts they use under one ID,
 	// so a second one's can't be told from the first's.
 	$posts = $GLOBALS['wp_query']->posts;
-	$post_types = array_unique( wp_list_pluck( $posts, 'post_type' ) );
-	$post_type = reset( $post_types ) ?: 'post';
 
-	// The editor fetches a loop's posts from one post type's REST route.
-	if ( count( $post_types ) > 1 || empty( get_post_type_object( $post_type )->show_in_rest ) ) {
+	// The editor can only fetch posts of types that are in the REST API.
+	$in_rest = array_filter( $posts, fn ( $post ) => ! empty( get_post_type_object( $post->post_type )->show_in_rest ) );
+
+	if ( $posts && ! $in_rest ) {
 		return [
-			'posts'     => null,
-			'post_type' => null,
+			'posts'      => null,
+			'post_types' => null,
 		];
 	}
 
 	return [
-		'posts'     => array_map( 'intval', wp_list_pluck( $posts, 'ID' ) ),
-		'post_type' => $post_type,
+		'posts'      => array_map( 'intval', array_values( wp_list_pluck( $in_rest, 'ID' ) ) ),
+		'post_types' => array_values( array_unique( wp_list_pluck( $in_rest, 'post_type' ) ) ) ?: [ 'post' ],
 	];
 }

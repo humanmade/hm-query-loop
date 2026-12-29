@@ -115,7 +115,7 @@ const serializeLoop = ( block ) => {
 const DEFAULT_STATE = {
 	// Posts per loop client ID, from the last preview.
 	posts: {},
-	// The type of those posts, for a template's inherited loops.
+	// The types of those posts, for a template's inherited loops.
 	postTypes: {},
 	// What the last preview was for: a post or template, its loops, and their
 	// requests, in order.
@@ -247,13 +247,13 @@ export const store = createReduxStore( 'hm-query-loop/preview', {
 		},
 
 		/**
-		 * Get the type of the posts in an inherited loop's preview.
+		 * Get the types of the posts in an inherited loop's preview.
 		 *
 		 * @param {Object} state    Store state.
 		 * @param {string} clientId Query Loop client ID.
-		 * @return {string|null} Post type, or null if the loop isn't inherited or has no preview.
+		 * @return {string[]|null} Post types, or null if the loop isn't inherited or has no preview.
 		 */
-		getLoopPostType( state, clientId ) {
+		getLoopPostTypes( state, clientId ) {
 			return state.postTypes[ clientId ] ?? null;
 		},
 
@@ -457,7 +457,7 @@ const withLoopPreview = createHigherOrderComponent( ( BlockEdit ) => {
 function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 	const { clientId, context } = props;
 
-	const { posts, postType } = useSelect(
+	const { posts, postTypes } = useSelect(
 		( select ) => {
 			const parents = select(
 				'core/block-editor'
@@ -465,12 +465,12 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 
 			// Only top-level loops are previewed.
 			if ( parents.length !== 1 ) {
-				return { posts: null, postType: null };
+				return { posts: null, postTypes: null };
 			}
-			const { getLoopPosts, getLoopPostType } = select( store );
+			const { getLoopPosts, getLoopPostTypes } = select( store );
 			return {
 				posts: getLoopPosts( parents[ 0 ] ),
-				postType: getLoopPostType( parents[ 0 ] ),
+				postTypes: getLoopPostTypes( parents[ 0 ] ),
 			};
 		},
 		[ clientId ]
@@ -479,9 +479,9 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 	const postsKey = posts?.join( ',' );
 
 	const previewContext = useMemo( () => {
-		// An inherited loop's preview has a post type. Without one, its last
+		// An inherited loop's preview has post types. Without them, its last
 		// result is from before it was switched to inherit, so out of date.
-		if ( ! posts || ( context.query?.inherit && ! postType ) ) {
+		if ( ! posts || ( context.query?.inherit && ! postTypes ) ) {
 			return context;
 		}
 
@@ -493,17 +493,22 @@ function PostTemplateWithPreview( { BlockEdit, ...props } ) {
 		return {
 			...context,
 			query: {
-				postType: postType ?? context.query?.postType,
+				postType: postTypes?.[ 0 ] ?? context.query?.postType,
 				perPage: Math.max( include.length, 1 ),
 				offset: 0,
 				order: 'asc',
 				orderBy: 'include',
 				// An empty include would fetch every post.
 				include: include.length ? include : [ 0 ],
+				// Core fetches from the first type's route. The plugin has it
+				// return the other types' posts too.
+				...( postTypes?.length > 1
+					? { hm_preview_post_types: postTypes }
+					: {} ),
 			},
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ context, postsKey, postType ] );
+	}, [ context, postsKey, postTypes?.join( ',' ) ] );
 
 	return <BlockEdit { ...props } context={ previewContext } />;
 }

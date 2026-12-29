@@ -520,6 +520,63 @@ test.describe( 'Editor preview of templates', () => {
 		expect( response.loops.flat() ).not.toContain( post.id );
 	} );
 
+	test( 'previews search results, of any post type, for a search term', async ( {
+		blockEditor,
+		browser,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const term = "Template preview's needle";
+		for ( const [ path, title, date ] of [
+			[ '/wp/v2/pages', `${ term } page`, '2002-02-03T00:00:00' ],
+			[ '/wp/v2/posts', `${ term } post 1`, '2002-02-02T00:00:00' ],
+			[ '/wp/v2/posts', `${ term } post 2`, '2002-02-01T00:00:00' ],
+		] ) {
+			await create( requestUtils, path, {
+				title,
+				date,
+				status: 'publish',
+			} );
+		}
+
+		await withTemplate(
+			requestUtils,
+			'search',
+			inherited( 2 ) + inherited( 2, { excludeDisplayed: true } ),
+			async () => {
+				const visitor = await visitorTitles(
+					browser,
+					`/?s=${ encodeURIComponent( term ) }`
+				);
+				// Pages and posts together, in one loop.
+				expect( visitor.flat() ).toHaveLength( 3 );
+				expect( visitor[ 0 ].join() ).toContain( 'page' );
+				expect( visitor[ 0 ].join() ).toContain( 'post' );
+
+				await blockEditor.visitSiteEditor( 'search' );
+				await blockEditor.openSettingsSidebar();
+				await page
+					.getByRole( 'tab', { name: 'Template', exact: true } )
+					.click();
+				await blockEditor.expandPanel( 'Template preview' );
+
+				const input = page.getByRole( 'textbox', {
+					name: 'Search term',
+				} );
+				await expect( input ).toHaveValue( '' );
+				await input.fill( term );
+
+				await expect
+					.poll( () => loopTitles( editor.canvas ), {
+						timeout: 20000,
+					} )
+					.toEqual( visitor );
+				await expect( input ).toHaveValue( term );
+			}
+		);
+	} );
+
 	test( 'hides the preview panel after switching to a template with no loops', async ( {
 		blockEditor,
 		page,
@@ -653,7 +710,7 @@ test.describe( 'Editor preview of templates', () => {
 	test( 'reports nothing for templates it cannot preview', async ( {
 		requestUtils,
 	} ) => {
-		for ( const template of [ 'search', '404', 'category-no-such' ] ) {
+		for ( const template of [ '404', 'category-no-such' ] ) {
 			const response = await preview( requestUtils, {
 				template,
 				blocks: [ inherited( 4 ) ],
