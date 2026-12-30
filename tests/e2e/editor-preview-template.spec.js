@@ -600,12 +600,15 @@ test.describe( 'Editor preview of archive templates', () => {
 			`tag-${ tag.slug }`,
 			withPreset( 'inherit_breaking' ) +
 				'<!-- wp:query-title {"type":"archive"} /-->' +
+				// Only picks B, which the first loop has shown.
+				withPreset( 'inherit_picked', { excludeDisplayed: true } ) +
 				withPreset( 'inherit_title_desc', { excludeDisplayed: true } ) +
 				// Doesn't support inherited loops, so is ignored.
 				withPreset( 'alphabetical_title' ),
 			async () => {
 				const expected = [
 					[ 'Post 3 archive preset B' ],
+					[],
 					[ 'Post 3 archive preset C', 'Post 3 archive preset A' ],
 					[
 						'Post 3 archive preset C',

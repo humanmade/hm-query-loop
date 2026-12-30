@@ -81,7 +81,7 @@ namespace HM\QueryLoop {
 	 */
 	function exclude_posts_from_query( $query, $excluded_ids ) {
 		if ( ! empty( $query['post__in'] ) && is_array( $query['post__in'] ) ) {
-			$query['post__in'] = array_values( array_diff( $query['post__in'], $excluded_ids ) );
+			$query['post__in'] = array_values( array_diff( $query['post__in'], $excluded_ids ) ) ?: [ 0 ];
 		}
 
 		$query['post__not_in'] = array_values(

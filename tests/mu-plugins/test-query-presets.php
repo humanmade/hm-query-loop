@@ -65,4 +65,18 @@ add_action( 'init', function() {
 		},
 		[ 'supports_inherit' => true ]
 	);
+
+	// Picks specific posts, rather than filtering or sorting the query.
+	\HM\QueryLoop\QueryPresets\register_query_preset(
+		'inherit_picked',
+		'Inherited: Picked',
+		function( $query_vars, $context ) {
+			$query_vars['post__in'] = get_posts( [
+				'category_name' => 'preset-breaking',
+				'fields'        => 'ids',
+			] );
+			return $query_vars;
+		},
+		[ 'supports_inherit' => true ]
+	);
 }, 20 ); // Priority 20 to run after the plugin initializes.

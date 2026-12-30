@@ -609,6 +609,12 @@ function exclude_posts_from_query( $query, $excluded_ids ) {
 	// This is necessary because post__in takes precedence over post__not_in in WordPress.
 	if ( ! empty( $query['post__in'] ) && is_array( $query['post__in'] ) ) {
 		$query['post__in'] = array_values( array_diff( $query['post__in'], $excluded_ids ) );
+
+		// WordPress ignores an empty post__in, which would show every other post
+		// instead of none. No post has the ID 0.
+		if ( empty( $query['post__in'] ) ) {
+			$query['post__in'] = [ 0 ];
+		}
 	}
 
 	// Also set post__not_in for queries without post__in.

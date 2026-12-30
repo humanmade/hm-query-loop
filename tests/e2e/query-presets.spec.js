@@ -43,6 +43,7 @@ test.describe( 'Query Presets', () => {
 			'— None —',
 			'Inherited: Z-A',
 			'Inherited: Breaking',
+			'Inherited: Picked',
 		] );
 
 		// A chosen preset that stops being supported is kept, but not shown as
@@ -56,7 +57,7 @@ test.describe( 'Query Presets', () => {
 		await setInherit( page, true );
 		await expect( select ).toHaveValue( '' );
 		await expect( note ).toBeVisible();
-		await expect( select.locator( 'option' ) ).toHaveCount( 3 );
+		await expect( select.locator( 'option' ) ).toHaveCount( 4 );
 
 		await useCustomQuery( page );
 		await expect( select ).toHaveValue( 'alphabetical_title' );
