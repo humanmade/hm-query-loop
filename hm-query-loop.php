@@ -611,9 +611,11 @@ function exclude_posts_from_query( $query, $excluded_ids ) {
 		$query['post__in'] = array_values( array_diff( $query['post__in'], $excluded_ids ) );
 
 		// WordPress ignores an empty post__in, which would show every other post
-		// instead of none. No post has the ID 0.
+		// instead of none. No post has the ID 0. On the blog home it would also
+		// add sticky posts to the empty results.
 		if ( empty( $query['post__in'] ) ) {
 			$query['post__in'] = [ 0 ];
+			$query['ignore_sticky_posts'] = true;
 		}
 	}
 

@@ -550,6 +550,60 @@ test.describe( 'Editor preview of archive templates', () => {
 		} );
 	} );
 
+	test( 'shows no sticky posts in a home loop whose picked posts are all excluded', async ( {
+		browser,
+		requestUtils,
+	} ) => {
+		const category = await create( requestUtils, '/wp/v2/categories', {
+			name: 'Preset breaking',
+			slug: 'preset-breaking',
+		} );
+		const sticky = await create( requestUtils, '/wp/v2/posts', {
+			title: 'Post 3 home sticky',
+			status: 'publish',
+			date: '2001-02-01T00:00:00',
+			sticky: true,
+		} );
+		const picked = await create( requestUtils, '/wp/v2/posts', {
+			title: 'Post 3 home picked',
+			status: 'publish',
+			date: '2001-02-02T00:00:00',
+			categories: [ category.id ],
+		} );
+
+		const blocks = [
+			queryLoop( { inherit: true, hmPreset: 'inherit_breaking' } ),
+			// Only picks the post the first loop has shown.
+			queryLoop(
+				{ inherit: true, hmPreset: 'inherit_picked' },
+				{ excludeDisplayed: true }
+			),
+			inherited( 5 ),
+		];
+
+		const { loops } = await preview( requestUtils, {
+			template: 'home',
+			blocks,
+		} );
+		expect( loops.slice( 0, 2 ) ).toEqual( [ [ picked.id ], [] ] );
+		// The next loop still starts with them.
+		expect( loops[ 2 ][ 0 ] ).toBe( sticky.id );
+
+		await withTemplate(
+			requestUtils,
+			'home',
+			blocks.join( '' ),
+			async () => {
+				const titles = await visitorTitles( browser, '/' );
+				expect( titles.slice( 0, 2 ) ).toEqual( [
+					[ picked.title.rendered ],
+					[],
+				] );
+				expect( titles[ 2 ][ 0 ] ).toBe( sticky.title.rendered );
+			}
+		);
+	} );
+
 	test( 'reports nothing for templates it cannot preview', async ( {
 		requestUtils,
 	} ) => {
