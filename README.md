@@ -128,7 +128,7 @@ See [tests/e2e/README.md](tests/e2e/README.md) for more details on the test setu
 1. Add a Query Loop block to your page or template
 2. In the block settings sidebar, find the "Extra Query Loop Settings" panel
 3. Configure the options as needed:
-   - **Query Preset**: Select a predefined query configuration (only visible when presets are registered, and disabled for loops that inherit the main query, where presets have no effect)
+   - **Query Preset**: Select a predefined query configuration (only visible when presets are registered, and loops that inherit the main query only offer presets that [support them](#presets-for-inherited-loops))
    - **Posts per page (Override)**: Only visible when inheriting query - enter a number to override posts per page, or leave empty to use default
    - **Hide on paginated pages**: Toggle to hide this block on page 2+
    - **Exclude already displayed posts**: Toggle to avoid showing duplicate posts
@@ -166,6 +166,7 @@ add_action( 'init', function() {
             // - post_id: The post the block is rendering for ($block->context['postId'],
             //   falling back to get_the_ID())
             // - is_rest: Boolean, true when called from REST API (editor)
+            // - is_inherited: Boolean, true when the loop inherits the main query
             // - block_instance: The WP_Block being rendered, or null on REST
             // - block: Array with perPage and page values. Despite the name this is
             //   pagination metadata, not the block — that is block_instance.
@@ -224,9 +225,46 @@ preview from the front end. Check `block_instance` before using it, and return
 `$query_vars` unchanged when it is null. The key is always present, so `?->` reads it
 safely and no `isset()` check is needed.
 
+### Presets for inherited loops
+
+A preset can also change a loop that inherits the main query: to show an archive's most
+popular posts, say, or only those with a certain tag. Presets have to opt in with
+`supports_inherit`, because the callback is given the main query's args and has to work
+with whatever is already in them:
+
+```php
+\HM\QueryLoop\QueryPresets\register_query_preset(
+    'most_popular',
+    'Most popular',
+    function( $query_vars, $context ) {
+        // Add to any meta query the main query has. Sorting by the score alone would
+        // drop posts without one, so include those too, after the rest. Sort by the
+        // NOT EXISTS clause: it only ever reads the score, where the EXISTS one would
+        // sort unscored posts by whatever other meta they have.
+        $query_vars['meta_query'][] = [
+            'relation' => 'OR',
+            'score'    => [ 'key' => 'popularity', 'compare' => 'NOT EXISTS', 'type' => 'NUMERIC' ],
+            [ 'key' => 'popularity', 'compare' => 'EXISTS' ],
+        ];
+        $query_vars['orderby'] = [ 'score' => 'DESC', 'date' => 'DESC' ];
+
+        return $query_vars;
+    },
+    [ 'supports_inherit' => true ]
+);
+```
+
+- `$context['is_inherited']` is true, and `block_instance` is null.
+- `$context['post_id']` is the post being viewed, or 0 on an archive.
+- The page stays the archive it was, so titles don't change if a preset filters by
+  another taxonomy.
+- WordPress decides which pages an archive has before any loop is rendered. A preset
+  that leaves posts out can run out of them on later pages, so use those for a section of
+  an archive, with "Hide on paginated pages" on, and not for its main list.
+
 **Available Functions:**
 
-- `\HM\QueryLoop\QueryPresets\register_query_preset( $name, $label, $callback )` - Register a preset
+- `\HM\QueryLoop\QueryPresets\register_query_preset( $name, $label, $callback, $args = [] )` - Register a preset
 - `\HM\QueryLoop\QueryPresets\unregister_query_preset( $name )` - Remove a preset
 - `\HM\QueryLoop\QueryPresets\get_registered_presets()` - Get all registered presets
 - `\HM\QueryLoop\QueryPresets\get_query_preset( $name )` - Get a specific preset

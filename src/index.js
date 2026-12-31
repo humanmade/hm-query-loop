@@ -13,7 +13,7 @@ import {
 	Placeholder,
 	Spinner,
 } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import StickyPostsControl from './sticky-posts-control';
 import './editor-preview';
 import {
@@ -248,15 +248,46 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 		// Get available presets from PHP.
 		const availablePresets = window.hmQueryLoopPresets?.presets || [];
 		const selectedPreset = query.hmPreset || '';
+		const supportedPresets = availablePresets.filter(
+			( preset ) => ! isInheritQuery || preset.supportsInherit
+		);
 
 		// Build preset options for the dropdown.
 		const presetOptions = [
 			{ label: __( '— None —', 'hm-query-loop' ), value: '' },
-			...availablePresets.map( ( preset ) => ( {
+			...supportedPresets.map( ( preset ) => ( {
 				label: preset.label,
 				value: preset.name,
 			} ) ),
 		];
+
+		// A preset stays saved when the loop is switched to a query type it
+		// doesn't support, but has no effect, so the control shows none.
+		const unsupportedPreset = availablePresets.find(
+			( preset ) =>
+				preset.name === selectedPreset &&
+				! supportedPresets.includes( preset )
+		);
+
+		let presetHelp = __(
+			'Apply a predefined query configuration.',
+			'hm-query-loop'
+		);
+		if ( unsupportedPreset ) {
+			presetHelp = sprintf(
+				/* translators: %s: Query preset name. */
+				__(
+					'"%s" only works with the Custom query type. It will apply again if you switch back.',
+					'hm-query-loop'
+				),
+				unsupportedPreset.label
+			);
+		} else if ( ! supportedPresets.length ) {
+			presetHelp = __(
+				'Presets only work with the Custom query type.',
+				'hm-query-loop'
+			);
+		}
 
 		return (
 			<>
@@ -272,19 +303,11 @@ const withInspectorControls = createHigherOrderComponent( ( BlockEdit ) => {
 						{ availablePresets.length > 0 && (
 							<SelectControl
 								label={ __( 'Query Preset', 'hm-query-loop' ) }
-								help={
-									isInheritQuery
-										? __(
-												'Presets only work with the Custom query type.',
-												'hm-query-loop'
-										  )
-										: __(
-												'Apply a predefined query configuration.',
-												'hm-query-loop'
-										  )
+								help={ presetHelp }
+								disabled={ ! supportedPresets.length }
+								value={
+									unsupportedPreset ? '' : selectedPreset
 								}
-								disabled={ isInheritQuery }
-								value={ selectedPreset }
 								options={ presetOptions }
 								onChange={ ( value ) =>
 									setAttributes( {

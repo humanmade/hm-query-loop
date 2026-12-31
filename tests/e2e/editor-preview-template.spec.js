@@ -72,10 +72,13 @@ const visitorTitles = async ( browser, url ) => {
 
 test.describe( 'Editor preview of archive templates', () => {
 	const created = [];
+	// How many of those every test uses.
+	let shared = 0;
 	const categories = {};
 
 	/**
-	 * Create something to be deleted after the tests.
+	 * Create something to be deleted after the test, or after all of them if
+	 * created before them.
 	 *
 	 * @param {Object} requestUtils Request utilities.
 	 * @param {string} path         REST collection.
@@ -161,17 +164,28 @@ test.describe( 'Editor preview of archive templates', () => {
 			date: '2002-01-25T00:00:00',
 			categories: [ categories.main.id, categories.other.id ],
 		} );
+
+		shared = created.length;
 	} );
 
-	test.afterAll( async ( { requestUtils } ) => {
-		for ( const path of created ) {
+	/**
+	 * Delete the newest things created, leaving the oldest.
+	 *
+	 * @param {Object} requestUtils Request utilities.
+	 * @param {number} keep         How many to leave.
+	 */
+	const cleanUp = async ( requestUtils, keep ) => {
+		for ( const path of created.splice( 0, created.length - keep ) ) {
 			await requestUtils.rest( {
 				path,
 				method: 'DELETE',
 				params: { force: true },
 			} );
 		}
-	} );
+	};
+
+	test.afterEach( ( { requestUtils } ) => cleanUp( requestUtils, shared ) );
+	test.afterAll( ( { requestUtils } ) => cleanUp( requestUtils, 0 ) );
 
 	const titled = ( ...numbers ) =>
 		numbers.map( ( i ) => `Post 3 archive preview ${ i }` );
@@ -496,6 +510,100 @@ test.describe( 'Editor preview of archive templates', () => {
 		expect( archive.loops ).toEqual( [ [ post.id ], [ post.id ] ] );
 	} );
 
+	test( 'leaves sticky posts out of a home loop its preset filters by category', async ( {
+		browser,
+		requestUtils,
+	} ) => {
+		const category = await create( requestUtils, '/wp/v2/categories', {
+			name: 'Preset breaking',
+			slug: 'preset-breaking',
+		} );
+		const sticky = await create( requestUtils, '/wp/v2/posts', {
+			title: 'Post 3 home sticky',
+			status: 'publish',
+			date: '2001-02-01T00:00:00',
+			sticky: true,
+		} );
+		const picked = await create( requestUtils, '/wp/v2/posts', {
+			title: 'Post 3 home picked',
+			status: 'publish',
+			date: '2001-02-02T00:00:00',
+			categories: [ category.id ],
+		} );
+
+		const filtered = queryLoop( {
+			inherit: true,
+			hmPreset: 'inherit_breaking',
+		} );
+		const { loops } = await preview( requestUtils, {
+			template: 'home',
+			blocks: [ filtered, inherited( 5 ) ],
+		} );
+		expect( loops[ 0 ] ).toEqual( [ picked.id ] );
+		// Loops that are still the blog home's keep them.
+		expect( loops[ 1 ] ).toContain( sticky.id );
+
+		await withTemplate( requestUtils, 'home', filtered, async () => {
+			expect( await visitorTitles( browser, '/' ) ).toEqual( [
+				[ picked.title.rendered ],
+			] );
+		} );
+	} );
+
+	test( 'shows no sticky posts in a home loop whose picked posts are all excluded', async ( {
+		browser,
+		requestUtils,
+	} ) => {
+		const category = await create( requestUtils, '/wp/v2/categories', {
+			name: 'Preset breaking',
+			slug: 'preset-breaking',
+		} );
+		const sticky = await create( requestUtils, '/wp/v2/posts', {
+			title: 'Post 3 home sticky',
+			status: 'publish',
+			date: '2001-02-01T00:00:00',
+			sticky: true,
+		} );
+		const picked = await create( requestUtils, '/wp/v2/posts', {
+			title: 'Post 3 home picked',
+			status: 'publish',
+			date: '2001-02-02T00:00:00',
+			categories: [ category.id ],
+		} );
+
+		const blocks = [
+			queryLoop( { inherit: true, hmPreset: 'inherit_breaking' } ),
+			// Only picks the post the first loop has shown.
+			queryLoop(
+				{ inherit: true, hmPreset: 'inherit_picked' },
+				{ excludeDisplayed: true }
+			),
+			inherited( 5 ),
+		];
+
+		const { loops } = await preview( requestUtils, {
+			template: 'home',
+			blocks,
+		} );
+		expect( loops.slice( 0, 2 ) ).toEqual( [ [ picked.id ], [] ] );
+		// The next loop still starts with them.
+		expect( loops[ 2 ][ 0 ] ).toBe( sticky.id );
+
+		await withTemplate(
+			requestUtils,
+			'home',
+			blocks.join( '' ),
+			async () => {
+				const titles = await visitorTitles( browser, '/' );
+				expect( titles.slice( 0, 2 ) ).toEqual( [
+					[ picked.title.rendered ],
+					[],
+				] );
+				expect( titles[ 2 ][ 0 ] ).toBe( sticky.title.rendered );
+			}
+		);
+	} );
+
 	test( 'reports nothing for templates it cannot preview', async ( {
 		requestUtils,
 	} ) => {
@@ -567,5 +675,73 @@ test.describe( 'Editor preview of archive templates', () => {
 				params: { force: true, reassign: 1 },
 			} );
 		}
+	} );
+
+	test( 'applies a preset to one inherited loop, and keeps the archive', async ( {
+		browser,
+		blockEditor,
+		editor,
+		requestUtils,
+	} ) => {
+		const breaking = await create( requestUtils, '/wp/v2/categories', {
+			name: 'Preset breaking',
+			slug: 'preset-breaking',
+		} );
+		const tag = await create( requestUtils, '/wp/v2/tags', {
+			name: 'Preset tag',
+		} );
+		for ( const letter of [ 'A', 'B', 'C' ] ) {
+			await create( requestUtils, '/wp/v2/posts', {
+				title: `Post 3 archive preset ${ letter }`,
+				status: 'publish',
+				date: `2001-01-0${ letter.charCodeAt( 0 ) - 60 }T00:00:00`,
+				tags: [ tag.id ],
+				categories: letter === 'B' ? [ breaking.id ] : [],
+			} );
+		}
+
+		const withPreset = ( hmPreset, settings = {} ) =>
+			queryLoop( { inherit: true, hmPreset }, settings );
+
+		await withTemplate(
+			requestUtils,
+			`tag-${ tag.slug }`,
+			withPreset( 'inherit_breaking' ) +
+				'<!-- wp:query-title {"type":"archive"} /-->' +
+				// Only picks B, which the first loop has shown.
+				withPreset( 'inherit_picked', { excludeDisplayed: true } ) +
+				withPreset( 'inherit_title_desc', { excludeDisplayed: true } ) +
+				// Doesn't support inherited loops, so is ignored.
+				withPreset( 'alphabetical_title' ),
+			async () => {
+				const expected = [
+					[ 'Post 3 archive preset B' ],
+					[],
+					[ 'Post 3 archive preset C', 'Post 3 archive preset A' ],
+					[
+						'Post 3 archive preset C',
+						'Post 3 archive preset B',
+						'Post 3 archive preset A',
+					],
+				];
+				expect( await visitorTitles( browser, tag.link ) ).toEqual(
+					expected
+				);
+
+				const page = await browser.newPage();
+				await page.goto( tag.link );
+				await expect(
+					page.locator( '.wp-block-query-title' )
+				).toContainText( 'Preset tag' );
+				await page.close();
+
+				await blockEditor.visitSiteEditor( `tag-${ tag.slug }` );
+				await expect
+					.poll( () => loopTitles( editor.canvas ), {
+						timeout: 20000,
+					} )
+					.toEqual( expected );
+			}
+		);
 	} );
 } );

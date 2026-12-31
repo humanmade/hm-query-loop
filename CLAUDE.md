@@ -135,6 +135,8 @@ The plugin provides a PHP API for registering custom query presets that can be s
 
 `block_instance` is null on REST. The editor preview queries the collection endpoint and never renders a block, so there is no instance to carry. See `modify_rest_query_for_preset()`. Both paths set the key explicitly, so the context has one shape.
 
+**Inherited loops** only use presets registered with `[ 'supports_inherit' => true ]`. `query_loop_block_query_vars` doesn't fire for them, so `pre_render_block()` applies the preset to the main query's args, and `query_keeping_archive()` puts back the conditionals and queried object, which WP_Query would otherwise work out again from the preset's filters. The editor only offers those presets on inherited loops.
+
 `post_id` comes from `$block->context['postId']` where the block has it, falling back to `get_the_ID()`. The block context is what core resolved for that block; `get_the_ID()` is global loop state, and the two can diverge.
 
 ## Key Files

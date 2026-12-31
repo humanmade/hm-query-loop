@@ -273,10 +273,17 @@ function get_template_preview( WP_REST_Request $request ) {
  * be missing from the preview. This runs on parse_query so that it applies each
  * time an inherited loop re-runs the query.
  *
+ * As in core, it isn't the home if the args make it something else, such as
+ * when a preset filters by category.
+ *
  * @param WP_Query $query Query.
  */
 function set_is_home( WP_Query $query ): void {
-	if ( $query->is_main_query() ) {
+	if ( ! $query->is_main_query() ) {
+		return;
+	}
+
+	if ( ! $query->is_singular && ! $query->is_archive && ! $query->is_search ) {
 		$query->is_home = true;
 	}
 }
